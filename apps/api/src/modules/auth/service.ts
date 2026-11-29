@@ -1,15 +1,26 @@
 import { prisma } from "@localtex/db";
 import type { AuthUser, UserRole } from "@localtex/shared-types";
 import { env } from "../../env.js";
-import { hashPassword, verifyPassword } from "./password.js";
+import { verifyPassword } from "./password.js";
 import { generateRefreshToken, hashRefreshToken, signAccessToken } from "./tokens.js";
 import { parseDurationMs } from "./duration.js";
 import { AppError } from "../../errors.js";
+import { findUserByEmail } from "./users.js";
 
 export class AuthError extends AppError {
-  constructor(message: string, statusCode: 400 | 401 | 409 = 401) {
+  constructor(message: string, statusCode: 400 | 401 | 403 | 409 = 401) {
     super(message, statusCode);
   }
+}
+
+export class AccountDisabledError extends AuthError {
+  constructor() {
+    super("Esta cuenta está desactivada", 403);
+  }
+}
+
+function assertEnabled(user: { disabledAt: Date | null }): void {
+  if (user.disabledAt) throw new AccountDisabledError();
 }
 
 function toAuthUser(user: { id: string; email: string; name: string; role: UserRole; createdAt: Date }): AuthUser {
@@ -22,25 +33,15 @@ function toAuthUser(user: { id: string; email: string; name: string; role: UserR
   };
 }
 
-export async function registerUser(input: { email: string; password: string; name: string }) {
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) throw new AuthError("Ya existe una cuenta con ese email", 409);
-
-  const passwordHash = await hashPassword(input.password);
-  const user = await prisma.user.create({
-    data: { email: input.email, passwordHash, name: input.name }
-  });
-
-  return issueSession(user.id).then((session) => ({ user: toAuthUser(user), ...session }));
-}
-
 export async function loginUser(input: { email: string; password: string }) {
-  const user = await prisma.user.findUnique({ where: { email: input.email } });
+  const user = await findUserByEmail(input.email);
   // Cuentas solo-Keycloak no tienen contraseña: mismo error genérico para no revelar que existen.
   if (!user?.passwordHash) throw new AuthError("Credenciales inválidas");
 
   const valid = await verifyPassword(input.password, user.passwordHash);
   if (!valid) throw new AuthError("Credenciales inválidas");
+  // Se comprueba tras la contraseña: solo quien la conoce sabe que la cuenta está desactivada.
+  assertEnabled(user);
 
   const session = await issueSession(user.id);
   return { user: toAuthUser(user), ...session };
@@ -63,7 +64,7 @@ export async function findOrCreateOidcUser(profile: OidcProfile) {
   const bySub = await prisma.user.findUnique({ where: { keycloakSub: profile.sub } });
   if (bySub) return bySub;
 
-  const byEmail = await prisma.user.findUnique({ where: { email: profile.email } });
+  const byEmail = await findUserByEmail(profile.email);
   if (byEmail) {
     if (!profile.emailVerified) throw new AuthError("El email de Keycloak no está verificado", 401);
     if (byEmail.keycloakSub && byEmail.keycloakSub !== profile.sub) {
@@ -79,6 +80,7 @@ export async function findOrCreateOidcUser(profile: OidcProfile) {
 
 export async function loginWithOidc(profile: OidcProfile) {
   const user = await findOrCreateOidcUser(profile);
+  assertEnabled(user);
   const session = await issueSession(user.id);
   return { user: toAuthUser(user), ...session };
 }
@@ -111,6 +113,7 @@ export async function refreshSession(refreshToken: string) {
   });
 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: session.userId } });
+  assertEnabled(user);
   const newSession = await issueSession(user.id);
   return { user: toAuthUser(user), ...newSession };
 }

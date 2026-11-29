@@ -30,6 +30,13 @@ export interface CompileJobData {
   workspacePath: string; // ruta absoluta al workspace en el volumen compartido /workspaces
   mainFilePath: string; // ruta del fichero principal, relativa a workspacePath
   engine: CompileEngine; // motor configurado en los ajustes del proyecto (ver latex.ts)
+  timeoutSeconds?: number; // cuota del propietario; si falta, COMPILE_TIMEOUT_SECONDS del compilador
+}
+
+/** Respuesta de POST /projects/:id/compile. */
+export interface CompileStartResponse {
+  jobId: string;
+  timeoutSeconds: number | null; // null = límite del servidor
 }
 
 export interface CompileJobResult {

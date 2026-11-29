@@ -1,13 +1,6 @@
 import { z } from "zod";
 import { USER_ROLES } from "./roles.js";
 
-export const registerRequestSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres"),
-  name: z.string().min(1).max(120)
-});
-export type RegisterRequest = z.infer<typeof registerRequestSchema>;
-
 export const loginRequestSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1)
@@ -22,6 +15,11 @@ export const authUserSchema = z.object({
   createdAt: z.string().datetime()
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
+
+/** Respuesta pública de GET /auth/config: qué opciones de acceso ofrecer. */
+export interface AuthConfig {
+  oidcEnabled: boolean;
+}
 
 export const authResponseSchema = z.object({
   user: authUserSchema,

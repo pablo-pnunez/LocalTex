@@ -42,7 +42,8 @@ export function VersionsPanel({ projectId, fileId, onOpenDiff }: VersionsPanelPr
     // La restauración reescribe el Y.Doc en BD directamente (ver apps/api);
     // recargar es la forma más simple de que el editor colaborativo ya
     // abierto reconecte y recoja el contenido restaurado.
-    onSuccess: () => window.location.reload()
+    onSuccess: () => window.location.reload(),
+    onError: () => setRestoreCandidate(null)
   });
 
   return (
@@ -59,6 +60,8 @@ export function VersionsPanel({ projectId, fileId, onOpenDiff }: VersionsPanelPr
           Guardar
         </button>
       </div>
+
+      {restore.error && <p className="form-error">{restore.error.message}</p>}
 
       <ul className="version-list">
         {versions?.map((v, i) => {

@@ -4,6 +4,7 @@ import { prisma } from "@localtex/db";
 import { parseYjsDocName } from "@localtex/shared-types";
 import { env } from "./env.js";
 import { databaseExtension } from "./persistence.js";
+import { startDisabledUserSweep } from "./disabled-users.js";
 
 interface AccessTokenPayload {
   sub: string; // userId
@@ -34,8 +35,10 @@ const server = Server.configure({
     if (!parsed) throw new Error("Nombre de documento inválido");
 
     const membership = await prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: parsed.projectId, userId } }
+      where: { projectId_userId: { projectId: parsed.projectId, userId } },
+      include: { user: { select: { disabledAt: true } } }
     });
+    if (membership?.user.disabledAt) throw new Error("Cuenta desactivada");
     if (!membership || membership.status !== "active") {
       throw new Error("No tienes acceso a este proyecto");
     }
@@ -83,3 +86,4 @@ const server = Server.configure({
 });
 
 server.listen();
+startDisabledUserSweep(server);

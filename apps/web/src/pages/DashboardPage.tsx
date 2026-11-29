@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { projectsApi, authApi, templatesApi, ApiError } from "@localtex/api-client";
+import { projectsApi, authApi, templatesApi, quotaApi, ApiError } from "@localtex/api-client";
 import type { Project } from "@localtex/shared-types";
 import { useAuthStore } from "../state/auth-store.js";
 import { DashboardSidebar } from "../components/DashboardSidebar.js";
@@ -9,6 +9,7 @@ import { PromptDialog } from "../components/PromptDialog.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { PencilIcon, TrashIcon } from "../components/icons.js";
 import { formatRelativeTime } from "../lib/relative-time.js";
+import { formatLimit, formatMb, formatSeconds } from "../lib/format-quota.js";
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -32,7 +33,17 @@ export function DashboardPage() {
     queryFn: templatesApi.list
   });
 
-  const invalidateProjects = () => queryClient.invalidateQueries({ queryKey: ["projects"] });
+  const { data: quota } = useQuery({ queryKey: ["quota"], queryFn: quotaApi.getMine, staleTime: 0 });
+  const hasLimits =
+    quota &&
+    [quota.projects.limit, quota.storage.limitBytes, quota.compile.maxConcurrent, quota.compile.maxSeconds].some(
+      (limit) => limit !== null
+    );
+
+  const invalidateProjects = () => {
+    void queryClient.invalidateQueries({ queryKey: ["quota"] });
+    return queryClient.invalidateQueries({ queryKey: ["projects"] });
+  };
 
   const createProject = useMutation({
     mutationFn: () => projectsApi.create({ name: newProjectName, templateId: selectedTemplateId ?? undefined }),
@@ -89,6 +100,14 @@ export function DashboardPage() {
       <main className="dashboard-main">
         <section>
           <h2>Nuevo proyecto</h2>
+          {hasLimits && (
+            <p className="quota-summary">
+              Proyectos propios: {quota.projects.used} ({formatLimit(quota.projects.limit, (n) => `máximo ${n}`)}) ·
+              Almacenamiento: {formatMb(quota.storage.usedBytes)} (
+              {formatLimit(quota.storage.limitBytes, (bytes) => `máximo ${formatMb(bytes)}`)}) · Compilación:{" "}
+              {formatLimit(quota.compile.maxConcurrent, (n) => `${n} a la vez`)}, {formatSeconds(quota.compile.maxSeconds)}
+            </p>
+          )}
 
           <div className="template-gallery">
             <button
@@ -134,6 +153,11 @@ export function DashboardPage() {
             </span>
           </div>
           {zipError && <p className="form-error">{zipError}</p>}
+          {createProject.error && (
+            <p className="form-error">
+              {createProject.error instanceof ApiError ? createProject.error.message : "No se pudo crear el proyecto"}
+            </p>
+          )}
         </section>
 
         <section>

@@ -1,11 +1,5 @@
-import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@localtex/shared-types";
+import type { AuthConfig, AuthResponse, AuthUser, LoginRequest } from "@localtex/shared-types";
 import { apiRequest, getApiBaseUrl, setAccessToken } from "./http.js";
-
-export async function register(input: RegisterRequest): Promise<AuthResponse> {
-  const res = await apiRequest<AuthResponse>("/auth/register", { method: "POST", body: input, retryOn401: false });
-  setAccessToken(res.accessToken);
-  return res;
-}
 
 export async function login(input: LoginRequest): Promise<AuthResponse> {
   const res = await apiRequest<AuthResponse>("/auth/login", { method: "POST", body: input, retryOn401: false });
@@ -13,8 +7,8 @@ export async function login(input: LoginRequest): Promise<AuthResponse> {
   return res;
 }
 
-export function getAuthConfig(): Promise<{ oidcEnabled: boolean }> {
-  return apiRequest<{ oidcEnabled: boolean }>("/auth/config", { retryOn401: false });
+export function getAuthConfig(): Promise<AuthConfig> {
+  return apiRequest<AuthConfig>("/auth/config", { retryOn401: false });
 }
 
 /** URL a la que navegar (navegación completa, no fetch) para iniciar el login con Keycloak. */

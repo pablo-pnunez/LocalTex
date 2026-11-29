@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { authApi, ApiError } from "@localtex/api-client";
 import { useAuthStore } from "../state/auth-store.js";
+import { useAuthConfig } from "../lib/use-auth-config.js";
 import { AuthLayout } from "./AuthLayout.js";
 
 export function LoginPage() {
@@ -11,14 +12,14 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
-    searchParams.get("error") === "oidc" ? "No se pudo iniciar sesión con Keycloak" : null
+    searchParams.get("error") === "oidc"
+      ? "No se pudo iniciar sesión con Keycloak"
+      : searchParams.get("error") === "disabled"
+        ? "Esta cuenta está desactivada"
+        : null
   );
   const [loading, setLoading] = useState(false);
-  const [oidcEnabled, setOidcEnabled] = useState(false);
-
-  useEffect(() => {
-    authApi.getAuthConfig().then((c) => setOidcEnabled(c.oidcEnabled)).catch(() => setOidcEnabled(false));
-  }, []);
+  const config = useAuthConfig();
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -51,17 +52,12 @@ export function LoginPage() {
           {loading ? "Entrando..." : "Entrar"}
         </button>
       </form>
-      {oidcEnabled && (
+      {config?.oidcEnabled && (
         <a className="oidc-button" href={authApi.oidcLoginUrl(searchParams.get("returnTo") ?? undefined)}>
           Entrar con Keycloak
         </a>
       )}
-      <p>
-        ¿No tienes cuenta?{" "}
-        <Link to={`/register${searchParams.get("returnTo") ? `?returnTo=${encodeURIComponent(searchParams.get("returnTo")!)}` : ""}`}>
-          Regístrate
-        </Link>
-      </p>
+      <p>¿No tienes cuenta? Pídela a quien administra esta instalación.</p>
     </AuthLayout>
   );
 }

@@ -32,6 +32,16 @@ export async function getTemplate(id: string): Promise<Template> {
   return toTemplate(template);
 }
 
+/** Lo que ocupará un proyecto creado desde la plantilla. */
+export async function templateSizeBytes(templateId: string): Promise<number> {
+  const template = await prisma.template.findUnique({ where: { id: templateId } });
+  if (!template) throw new TemplateError("Plantilla no encontrada");
+
+  const manifest = await readTemplateManifest(template.storageKey);
+  const contents = await Promise.all(manifest.files.map((f) => readTemplateFile(template.storageKey, f.path)));
+  return contents.reduce((total, content) => total + Buffer.byteLength(content), 0);
+}
+
 /** Copia los ficheros de la plantilla (packages/templates/<slug>/) al nuevo proyecto ya creado. */
 export async function instantiateTemplate(projectId: string, templateId: string): Promise<void> {
   const template = await prisma.template.findUnique({ where: { id: templateId } });

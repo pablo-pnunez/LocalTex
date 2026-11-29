@@ -10,7 +10,8 @@ import type {
   UpdateProjectRequest
 } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
-import { instantiateTemplate } from "../templates/service.js";
+import { instantiateTemplate, templateSizeBytes } from "../templates/service.js";
+import { assertProjectSlot, assertStorage, withOwnerLock } from "../quotas/service.js";
 
 export class ProjectError extends AppError {
   constructor(message: string, statusCode: 400 | 404 | 409 = 400) {
@@ -46,9 +47,15 @@ export async function listProjectsForUser(userId: string): Promise<Project[]> {
 }
 
 export async function createProject(userId: string, input: CreateProjectRequest): Promise<Project> {
+  return withOwnerLock(userId, () => createProjectLocked(userId, input));
+}
+
+async function createProjectLocked(userId: string, input: CreateProjectRequest): Promise<Project> {
+  await assertProjectSlot(userId);
   if (input.templateId) {
     const template = await prisma.template.findUnique({ where: { id: input.templateId } });
     if (!template) throw new ProjectError("Plantilla no encontrada", 404);
+    await assertStorage(userId, await templateSizeBytes(input.templateId));
   }
 
   const project = await prisma.project.create({

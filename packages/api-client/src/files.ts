@@ -1,5 +1,5 @@
 import type { CreateFileRequest, ProjectFile, UpdateFileRequest } from "@localtex/shared-types";
-import { apiRequest, getAccessToken, getApiBaseUrl } from "./http.js";
+import { apiRequest, getApiBaseUrl } from "./http.js";
 
 export const filesApi = {
   list: (projectId: string): Promise<ProjectFile[]> => apiRequest(`/projects/${projectId}/files`),
@@ -24,17 +24,11 @@ export const filesApi = {
     return `${getApiBaseUrl()}/projects/${projectId}/files/${fileId}/download`;
   },
 
-  async upload(projectId: string, path: string, file: File, overwrite = false): Promise<ProjectFile> {
+  upload(projectId: string, path: string, file: File, overwrite = false): Promise<ProjectFile> {
     const form = new FormData();
     form.append("file", file, file.name);
-    const url = `${getApiBaseUrl()}/projects/${projectId}/files/upload?path=${encodeURIComponent(path)}${overwrite ? "&overwrite=true" : ""}`;
-    const res = await fetch(url, {
-      method: "POST",
-      credentials: "include",
-      headers: getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : undefined,
-      body: form
-    });
-    if (!res.ok) throw new Error(`Error subiendo fichero: ${res.status}`);
-    return res.json();
+    const url = `/projects/${projectId}/files/upload?path=${encodeURIComponent(path)}${overwrite ? "&overwrite=true" : ""}`;
+    // apiRequest: renueva el token si caducó y muestra el mensaje de error de la API (p.ej. cuota superada).
+    return apiRequest(url, { method: "POST", body: form, isFormData: true });
   }
 };

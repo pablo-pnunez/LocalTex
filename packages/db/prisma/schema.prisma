@@ -88,6 +88,14 @@ model User {
   keycloakSub  String?  @unique
   name         String
   role         UserRole @default(user)
+  /// Con fecha = cuenta desactivada por un admin: no puede iniciar sesión ni usar sesiones abiertas.
+  disabledAt   DateTime?
+  /// Cuotas propias: null = la de por defecto, -1 = sin límite.
+  maxProjects  Int?
+  maxStorageMb Int?
+  maxConcurrentCompiles Int?
+  /// Segundos por compilación: null = el de por defecto.
+  maxCompileSeconds     Int?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -103,6 +111,21 @@ model User {
   projectViewStates      ProjectViewState[]
 
   @@map("users")
+}
+
+/// Ajustes globales de la instalación, editables por un admin. Tabla de una
+/// sola fila (id = 1); si no existe, valen los valores por defecto.
+model InstanceSettings {
+  id               Int      @id @default(1)
+  /// Cuotas por defecto de cada usuario; null = sin límite.
+  defaultMaxProjects  Int?
+  defaultMaxStorageMb Int?
+  defaultMaxConcurrentCompiles Int?
+  /// null = el límite del servidor (COMPILE_TIMEOUT_SECONDS en apps/compiler).
+  defaultMaxCompileSeconds     Int?
+  updatedAt           DateTime @updatedAt
+
+  @@map("instance_settings")
 }
 
 /// Sesiones de refresh token (permite revocar/rotar sin invalidar todos los dispositivos).

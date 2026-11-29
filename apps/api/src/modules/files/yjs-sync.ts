@@ -37,3 +37,23 @@ export async function readYjsDocumentText(fileId: string): Promise<string | null
   doc.destroy();
   return text;
 }
+
+/**
+ * Pone al día ProjectFile.sizeBytes de los ficheros de texto (de él depende la
+ * cuota). apps/collab lo mantiene al guardar; esto corrige los editados antes
+ * de que lo hiciera. SQL directo para no alterar updatedAt.
+ */
+export async function syncTextFileSizes(): Promise<void> {
+  const files = await prisma.projectFile.findMany({
+    where: { type: { in: ["tex", "bib"] }, yjsDoc: { isNot: null } },
+    select: { id: true, sizeBytes: true }
+  });
+  for (const file of files) {
+    const text = await readYjsDocumentText(file.id);
+    if (text === null) continue;
+    const size = Buffer.byteLength(text);
+    if (size !== file.sizeBytes) {
+      await prisma.$executeRaw`UPDATE project_files SET "sizeBytes" = ${size} WHERE id = ${file.id}`;
+    }
+  }
+}

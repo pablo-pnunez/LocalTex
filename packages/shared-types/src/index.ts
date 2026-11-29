@@ -1,5 +1,7 @@
 export * from "./roles.js";
 export * from "./auth.js";
+export * from "./admin.js";
+export * from "./quotas.js";
 export * from "./projects.js";
 export * from "./files.js";
 export * from "./comments.js";

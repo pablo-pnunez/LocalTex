@@ -7,6 +7,7 @@ import {
   synctexBackwardRequestSchema,
   type CompileJob,
   type CompileLogEntry,
+  type CompileStartResponse,
   type SyncTexJobData,
   type SyncTexJobResult,
   type WordCountJobData,
@@ -21,6 +22,8 @@ import { synctexQueue, synctexQueueEvents } from "./synctex-queue.js";
 import { wordcountQueue, wordcountQueueEvents } from "./wordcount-queue.js";
 import { materializeWorkspace, cleanupWorkspace } from "./workspace.js";
 import { broadcastCompileEvent } from "./ws.js";
+import { assertCompileSlot } from "./limits.js";
+import { getUserQuota, withOwnerLock } from "../quotas/service.js";
 
 const SYNCTEX_QUERY_TIMEOUT_MS = 8000;
 const WORDCOUNT_TIMEOUT_MS = 15000;
@@ -49,53 +52,9 @@ export async function compileRoutes(app: FastifyInstance) {
   app.addHook("preHandler", authenticate);
 
   app.post("/projects/:id/compile", { preHandler: requireProjectEditor }, async (req: any, reply) => {
-    const projectId = req.params.id;
     const body = compileRequestSchema.parse(req.body ?? {});
-
-    // Libera el workspace conservado (para SyncTeX) de compilaciones previas
-    // de este proyecto antes de lanzar una nueva — solo hace falta el más
-    // reciente, ver handleCompleted en listener.ts.
-    const staleJobs = await prisma.compileJob.findMany({
-      where: { projectId, workspacePath: { not: null } },
-      select: { id: true }
-    });
-    await Promise.all(staleJobs.map((j) => cleanupWorkspace(j.id)));
-    if (staleJobs.length > 0) {
-      await prisma.compileJob.updateMany({
-        where: { id: { in: staleJobs.map((j) => j.id) } },
-        data: { workspacePath: null, pdfRelativePath: null }
-      });
-    }
-
-    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { compileEngine: true } });
-    if (!project) throw new AppError("Proyecto no encontrado", 404);
-
-    const job = await prisma.compileJob.create({
-      data: { projectId, status: "queued", requestedById: req.userId }
-    });
-
-    try {
-      const { workspacePath, mainFilePath } = await materializeWorkspace(projectId, job.id, body.mainFileId);
-      await compileQueue.add(
-        "compile",
-        { jobId: job.id, projectId, workspacePath, mainFilePath, engine: project.compileEngine },
-        { jobId: job.id, removeOnComplete: 100, removeOnFail: 100 }
-      );
-    } catch (err) {
-      await prisma.compileJob.update({
-        where: { id: job.id },
-        data: {
-          status: "error",
-          logJson: [{ severity: "error", message: err instanceof Error ? err.message : String(err), file: null, line: null }],
-          finishedAt: new Date()
-        }
-      });
-      await cleanupWorkspace(job.id);
-      throw err;
-    }
-
-    broadcastCompileEvent(projectId, { type: "compile:queued", jobId: job.id });
-    return reply.status(202).send({ jobId: job.id });
+    const response = await startCompile(req.params.id, req.userId, body.mainFileId);
+    return reply.status(202).send(response);
   });
 
   app.get("/projects/:id/compile/:jobId", { preHandler: requireProjectMember }, async (req: any) => {
@@ -171,6 +130,71 @@ export async function compileRoutes(app: FastifyInstance) {
     } finally {
       await cleanupWorkspace(jobId);
     }
+  });
+}
+
+async function startCompile(projectId: string, userId: string, mainFileId?: string): Promise<CompileStartResponse> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { compileEngine: true, ownerId: true }
+  });
+  if (!project) throw new AppError("Proyecto no encontrado", 404);
+
+  // Con cerrojo hasta que el trabajo está en la cola: así la siguiente
+  // petición ya lo cuenta.
+  return withOwnerLock(`compile:${project.ownerId}`, async () => {
+    const { compile: limits } = await getUserQuota(project.ownerId);
+    // Antes de tocar nada: una petición rechazada no debe borrar el workspace anterior.
+    await assertCompileSlot(project.ownerId, limits.maxConcurrent);
+
+    // Libera el workspace conservado (para SyncTeX) de compilaciones previas
+    // de este proyecto antes de lanzar una nueva — solo hace falta el más
+    // reciente, ver handleCompleted en listener.ts.
+    const staleJobs = await prisma.compileJob.findMany({
+      where: { projectId, workspacePath: { not: null } },
+      select: { id: true }
+    });
+    await Promise.all(staleJobs.map((j) => cleanupWorkspace(j.id)));
+    if (staleJobs.length > 0) {
+      await prisma.compileJob.updateMany({
+        where: { id: { in: staleJobs.map((j) => j.id) } },
+        data: { workspacePath: null, pdfRelativePath: null }
+      });
+    }
+
+    const job = await prisma.compileJob.create({
+      data: { projectId, status: "queued", requestedById: userId }
+    });
+
+    try {
+      const { workspacePath, mainFilePath } = await materializeWorkspace(projectId, job.id, mainFileId);
+      await compileQueue.add(
+        "compile",
+        {
+          jobId: job.id,
+          projectId,
+          workspacePath,
+          mainFilePath,
+          engine: project.compileEngine,
+          timeoutSeconds: limits.maxSeconds ?? undefined
+        },
+        { jobId: job.id, removeOnComplete: 100, removeOnFail: 100 }
+      );
+    } catch (err) {
+      await prisma.compileJob.update({
+        where: { id: job.id },
+        data: {
+          status: "error",
+          logJson: [{ severity: "error", message: err instanceof Error ? err.message : String(err), file: null, line: null }],
+          finishedAt: new Date()
+        }
+      });
+      await cleanupWorkspace(job.id);
+      throw err;
+    }
+
+    broadcastCompileEvent(projectId, { type: "compile:queued", jobId: job.id });
+    return { jobId: job.id, timeoutSeconds: limits.maxSeconds };
   });
 }
 

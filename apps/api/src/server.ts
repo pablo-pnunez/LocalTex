@@ -16,6 +16,8 @@ import { trackedChangeRoutes } from "./modules/tracked-changes/routes.js";
 import { versionRoutes } from "./modules/versions/routes.js";
 import { templateRoutes } from "./modules/templates/routes.js";
 import { viewStateRoutes } from "./modules/view-state/routes.js";
+import { adminRoutes } from "./modules/admin/routes.js";
+import { quotaRoutes } from "./modules/quotas/routes.js";
 
 export async function buildServer() {
   const app = Fastify({
@@ -59,6 +61,8 @@ export async function buildServer() {
   await app.register(versionRoutes);
   await app.register(templateRoutes);
   await app.register(viewStateRoutes);
+  await app.register(adminRoutes);
+  await app.register(quotaRoutes);
 
   return app;
 }

@@ -1,6 +1,7 @@
 import type {
   CompileJob,
   CompileLogEntry,
+  CompileStartResponse,
   CompileWsEvent,
   SyncTexForwardResult,
   SyncTexBackwardResult,
@@ -9,7 +10,7 @@ import type {
 import { apiRequest, getAccessToken, getApiBaseUrl } from "./http.js";
 
 export const compileApi = {
-  start: (projectId: string, mainFileId?: string): Promise<{ jobId: string }> =>
+  start: (projectId: string, mainFileId?: string): Promise<CompileStartResponse> =>
     apiRequest(`/projects/${projectId}/compile`, { method: "POST", body: { mainFileId } }),
   wordCount: (projectId: string, mainFileId?: string): Promise<WordCountJobResult> =>
     apiRequest(`/projects/${projectId}/wordcount`, { method: "POST", body: { mainFileId } }),

@@ -17,6 +17,7 @@
     "db:migrate": "bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma migrate dev",
     "db:seed": "bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma db seed",
     "db:studio": "bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma studio",
+    "admin:create": "docker compose -f infra/docker/docker-compose.yml --env-file .env exec api node dist/scripts/create-admin.js",
     "admin:set-role": "docker compose -f infra/docker/docker-compose.yml --env-file .env exec api node dist/scripts/set-role.js",
     "docker:up": "docker compose -f infra/docker/docker-compose.yml --env-file .env up --build",
     "docker:down": "docker compose -f infra/docker/docker-compose.yml down",

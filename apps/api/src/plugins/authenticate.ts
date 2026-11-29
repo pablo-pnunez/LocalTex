@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { isActiveUser } from "../modules/auth/active-user.js";
 import { verifyAccessToken } from "../modules/auth/tokens.js";
 
 declare module "fastify" {
@@ -21,10 +22,19 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
     return;
   }
 
+  let userId: string;
   try {
-    const payload = verifyAccessToken(token);
-    request.userId = payload.sub;
+    userId = verifyAccessToken(token).sub;
   } catch {
     await reply.status(401).send({ error: "Token inválido o expirado" });
+    return;
   }
+
+  // El token sigue siendo válido hasta que expira: hay que mirar la BD para
+  // que desactivar una cuenta tenga efecto inmediato.
+  if (!(await isActiveUser(userId))) {
+    await reply.status(401).send({ error: "Cuenta desactivada o inexistente" });
+    return;
+  }
+  request.userId = userId;
 }

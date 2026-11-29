@@ -3,8 +3,19 @@ import type { WebSocket } from "ws";
 import { prisma } from "@localtex/db";
 import type { CompileWsEvent } from "@localtex/shared-types";
 import { verifyAccessToken } from "../auth/tokens.js";
+import { isActiveUser } from "../auth/active-user.js";
 
 const subscribersByProject = new Map<string, Set<WebSocket>>();
+const socketOwners = new WeakMap<WebSocket, string>();
+
+/** Corta los canales abiertos de un usuario (al desactivar su cuenta). */
+export function closeUserCompileSockets(userId: string): void {
+  for (const sockets of subscribersByProject.values()) {
+    for (const socket of sockets) {
+      if (socketOwners.get(socket) === userId) socket.close(4001, "unauthorized");
+    }
+  }
+}
 
 export function broadcastCompileEvent(projectId: string, event: CompileWsEvent): void {
   const sockets = subscribersByProject.get(projectId);
@@ -46,6 +57,13 @@ export async function compileStatusWsRoutes(app: FastifyInstance) {
         return;
       }
 
+      // Última comprobación, justo antes de suscribir.
+      if (!(await isActiveUser(userId))) {
+        socket.close(4001, "unauthorized");
+        return;
+      }
+
+      socketOwners.set(socket, userId);
       if (!subscribersByProject.has(projectId)) subscribersByProject.set(projectId, new Set());
       subscribersByProject.get(projectId)!.add(socket);
 

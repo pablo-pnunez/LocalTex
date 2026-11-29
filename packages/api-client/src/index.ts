@@ -1,5 +1,7 @@
 export * from "./http.js";
 export * as authApi from "./auth.js";
+export * as adminApi from "./admin.js";
+export * as quotaApi from "./quota.js";
 export * from "./projects.js";
 export * from "./files.js";
 export * from "./compile.js";

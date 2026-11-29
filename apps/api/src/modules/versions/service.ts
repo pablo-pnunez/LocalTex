@@ -5,6 +5,7 @@ import { AppError } from "../../errors.js";
 import { storage, storageKeyForVersionSnapshot } from "../../storage/index.js";
 import { readYjsDocumentText } from "../files/yjs-sync.js";
 import { seedYjsDocument } from "../files/yjs-sync.js";
+import { assertStorage, withProjectOwnerLock } from "../quotas/service.js";
 
 export class VersionError extends AppError {
   constructor(message: string, statusCode: 400 | 404 = 404) {
@@ -130,9 +131,13 @@ export async function restoreVersion(projectId: string, versionId: string, userI
   const file = await prisma.projectFile.findFirst({ where: { id: version.fileId, projectId } });
   if (!file) throw new VersionError("El fichero de esta versión ya no existe", 404);
 
-  await storage.saveFile(file.storageKey, text);
-  await seedYjsDocument(projectId, file.id, text);
-  await prisma.projectFile.update({ where: { id: file.id }, data: { sizeBytes: Buffer.byteLength(text) } });
+  await withProjectOwnerLock(projectId, async (ownerId) => {
+    const sizeBytes = Buffer.byteLength(text);
+    await assertStorage(ownerId, sizeBytes - file.sizeBytes);
+    await storage.saveFile(file.storageKey, text);
+    await seedYjsDocument(projectId, file.id, text);
+    await prisma.projectFile.update({ where: { id: file.id }, data: { sizeBytes } });
+  });
 
   return createVersion(projectId, userId, {
     fileId: file.id,

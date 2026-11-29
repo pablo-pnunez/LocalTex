@@ -438,7 +438,8 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     onSuccess: (file) => {
       void queryClient.invalidateQueries({ queryKey: ["files", projectId] });
       openFileInTab(file.id);
-    }
+    },
+    onError: (err) => pushToast({ kind: "error", message: err instanceof Error ? err.message : "No se pudo crear el fichero." })
   });
 
   const createFolder = useMutation({
@@ -451,7 +452,9 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     mutationFn: async (entries: { file: File; path: string; overwrite: boolean }[]) => {
       await Promise.all(entries.map(({ file, path, overwrite }) => filesApi.upload(projectId, path, file, overwrite)));
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["files", projectId] })
+    onError: (err) => pushToast({ kind: "error", message: err instanceof Error ? err.message : "No se pudo subir el fichero." }),
+    // También tras un error: de una subida múltiple pueden haber entrado algunos ficheros.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["files", projectId] })
   });
 
   function onNewFileSubmit(path: string) {
@@ -551,6 +554,9 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     setUnwrapTarget(null);
   }
 
+  /** Límite de tiempo de la última compilación lanzada desde aquí (0 = no se conoce). */
+  const compileTimeoutRef = useRef(0);
+
   const startCompile = useMutation({
     mutationFn: async () => {
       // Fuerza el guardado de lo tecleado: el compilador lee el Y.Doc
@@ -559,8 +565,12 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
       return compileApi.start(projectId);
     },
     onMutate: () => setCompiling(true),
-    onError: () => setCompiling(false),
-    onSuccess: () => {
+    onError: (err) => {
+      setCompiling(false);
+      pushToast({ kind: "error", message: err instanceof Error ? err.message : "No se pudo compilar." });
+    },
+    onSuccess: ({ timeoutSeconds }) => {
+      compileTimeoutRef.current = timeoutSeconds ?? 0;
       // No se vacía el PDF: se conserva el anterior (y su posición de scroll)
       // hasta que llegue el nuevo.
       setCompileJob(null);
@@ -598,7 +608,9 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   // el indicador no se queda girando para siempre.
   useEffect(() => {
     if (!compiling) return;
-    const t = window.setTimeout(() => setCompiling(false), 180_000);
+    // Con una cuota de tiempo larga se espera más: ese límite y un margen para la cola.
+    const waitSeconds = Math.max(180, compileTimeoutRef.current + 120);
+    const t = window.setTimeout(() => setCompiling(false), waitSeconds * 1000);
     return () => window.clearTimeout(t);
   }, [compiling]);
 

@@ -16,6 +16,8 @@ packages/db/prisma/migrations/dev.db
 # Storage local de proyectos (contenido de usuario, no versionar)
 infra/docker/data/
 storage/
+# ...pero el código del StorageAdapter sí se versiona.
+!apps/api/src/storage/
 
 # Editores
 .vscode/*

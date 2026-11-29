@@ -1,5 +1,6 @@
 import { Database } from "@hocuspocus/extension-database";
 import { prisma } from "@localtex/db";
+import { YJS_TEXT_FIELD } from "@localtex/shared-types";
 
 /**
  * Persistencia de documentos Yjs en Postgres (tabla yjs_documents), con
@@ -14,7 +15,7 @@ export const databaseExtension = new Database({
     const doc = await prisma.yjsDocument.findUnique({ where: { docName: documentName } });
     return doc ? new Uint8Array(doc.state) : null;
   },
-  store: async ({ documentName, state }) => {
+  store: async ({ documentName, state, document }) => {
     const fileId = documentName.split(":")[1];
     if (!fileId) return;
 
@@ -23,5 +24,9 @@ export const databaseExtension = new Database({
       create: { docName: documentName, fileId, state: Buffer.from(state) },
       update: { state: Buffer.from(state) }
     });
+
+    // Tamaño real del texto, para la cuota de almacenamiento del propietario.
+    const sizeBytes = Buffer.byteLength(document.getText(YJS_TEXT_FIELD).toString());
+    await prisma.projectFile.updateMany({ where: { id: fileId, NOT: { sizeBytes } }, data: { sizeBytes } });
   }
 });

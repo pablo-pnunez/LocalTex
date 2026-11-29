@@ -198,7 +198,11 @@ a {
   padding: 0.55rem 1.25rem;
   font-size: 0.88rem;
   border-left: 3px solid transparent;
-  cursor: default;
+  color: inherit;
+  text-decoration: none;
+}
+.dashboard-nav-item:hover {
+  background: var(--bg-rail-hover);
 }
 .dashboard-nav-item.active {
   background: var(--bg-rail-hover);
@@ -229,7 +233,7 @@ a {
 }
 .dashboard-main {
   flex: 1;
-  max-width: 900px;
+  max-width: 980px;
   padding: 2rem 2.5rem;
   overflow-y: auto;
 }
@@ -280,6 +284,37 @@ a {
 }
 .project-table tr:hover .project-row-actions {
   opacity: 1;
+}
+
+.admin-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.admin-user-email,
+.admin-limit,
+.admin-hint,
+.quota-summary {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.admin-user-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.admin-quota-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.admin-quota-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
 }
 
 .template-gallery {

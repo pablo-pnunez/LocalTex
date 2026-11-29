@@ -5,6 +5,7 @@ import { AppError } from "../../errors.js";
 import { storage, storageKeyForProjectFile } from "../../storage/index.js";
 import { seedYjsDocument } from "../files/yjs-sync.js";
 import { inferFileType } from "../files/service.js";
+import { assertProjectSlot, assertStorage, withOwnerLock } from "../quotas/service.js";
 
 const IGNORED_ENTRY_PATTERNS = [/^__MACOSX\//, /(^|\/)\.DS_Store$/, /(^|\/)\.git\//, /(^|\/)\.keep$/];
 
@@ -52,6 +53,17 @@ export async function createProjectFromZip(userId: string, name: string, zipBuff
 
   if (entries.length === 0) throw new AppError("El ZIP no contiene ningún fichero utilizable", 400);
 
+  // Se descomprime de una en una (sin acumular en memoria) para saber cuánto ocupará.
+  const totalBytes = entries.reduce((total, e) => total + e.getData().byteLength, 0);
+
+  return withOwnerLock(userId, async () => {
+    await assertProjectSlot(userId);
+    await assertStorage(userId, totalBytes);
+    return importEntries(userId, name, entries);
+  });
+}
+
+async function importEntries(userId: string, name: string, entries: AdmZip.IZipEntry[]): Promise<Project> {
   const project = await prisma.project.create({
     data: { name, ownerId: userId, members: { create: { userId, role: "owner", status: "active" } } }
   });

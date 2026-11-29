@@ -2,10 +2,12 @@ import { env } from "./env.js";
 import { buildServer } from "./server.js";
 import { registerCompileListeners } from "./modules/compile/listener.js";
 import { startAutoSnapshotScheduler } from "./modules/versions/auto-snapshot.js";
+import { syncTextFileSizes } from "./modules/files/yjs-sync.js";
 
 async function main() {
   registerCompileListeners();
   startAutoSnapshotScheduler(env.AUTO_SNAPSHOT_INTERVAL_MINUTES);
+  syncTextFileSizes().catch((err) => console.error("[cuotas] no se pudieron recalcular los tamaños:", err));
 
   const app = await buildServer();
 

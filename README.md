@@ -67,18 +67,42 @@ pnpm db:studio    # explorador visual de la base de datos
 
 Cada usuario tiene un rol global, `user` (por defecto) o `admin`, independiente de sus roles en cada proyecto. Ser `admin` no da acceso a proyectos ajenos.
 
-Para nombrar al primer administrador, regístrate desde la web y ejecuta en el servidor, con los contenedores levantados:
+### Alta de usuarios
+
+No hay registro público. Una cuenta se crea:
+
+- **Por Keycloak**, automáticamente la primera vez que alguien entra (si está configurado).
+- **Por un administrador**, desde Administración → Crear usuario. Sin contraseña, esa persona solo puede entrar por Keycloak, con el mismo email.
+
+El primer administrador se crea en el servidor, con los contenedores levantados:
 
 ```bash
-pnpm admin:set-role tu@email.com admin
+pnpm admin:create tu@email.com "Tu Nombre"   # cuenta nueva con contraseña
+pnpm admin:set-role tu@email.com admin       # o ascender una cuenta existente (p.ej. de Keycloak)
 ```
 
-El mismo comando con `user` retira el rol.
+`admin:set-role` con `user` retira el rol.
+
+Desde **Administración** (en el panel de proyectos, visible solo para administradores) se puede:
+
+- Ver las cuentas y desactivarlas o reactivarlas. Desactivar cierra sus sesiones y conserva sus proyectos. A un administrador hay que retirarle antes el rol.
+- Crear cuentas. Las invitaciones a un proyecto solo sirven a quien ya tiene cuenta o puede entrar por Keycloak.
+- Fijar cuotas de proyectos, almacenamiento y compilación, por defecto y por usuario. Sin configurarlas no hay límites propios.
+
+### Cuotas
+
+- Se aplican al propietario del proyecto, también cuando quien sube ficheros es un colaborador, y también a los administradores.
+- El almacenamiento cuenta el contenido actual de los ficheros. No cuenta el historial de versiones ni lo que genera la compilación.
+- Se comprueban al crear, subir, importar, sobrescribir o restaurar. La edición colaborativa en vivo no se bloquea, aunque suma consumo.
+- Bajar un límite no borra nada: solo impide crecer.
+- Compilaciones simultáneas: cuenta las que están en cola o ejecutándose en los proyectos del propietario. No incluye recuento de palabras ni SyncTeX.
+- Segundos por compilación (1 a 3600): sustituye a `COMPILE_TIMEOUT_SECONDS`, al alza o a la baja. Sin cuota se usa esa variable. `COMPILE_MAX_CONCURRENCY` sigue siendo el máximo de todo el servidor.
+- El control de peticiones simultáneas supone una única instancia de la API.
 
 ## Estado del proyecto
 
 - ✅ **Fase 0 — scaffolding**: monorepo, Docker Compose, healthchecks.
-- ✅ **Fase 1 — MVP**: auth (registro/login/refresh/logout), CRUD de proyectos y miembros/invitaciones, CRUD de ficheros (con subida de binarios), compilación LaTeX real (cola BullMQ + worker `latexmk` aislado + canal WS de estado) y vista previa de PDF. Verificado de extremo a extremo tanto por API como desde el navegador.
+- ✅ **Fase 1 — MVP**: auth (login/refresh/logout), CRUD de proyectos y miembros/invitaciones, CRUD de ficheros (con subida de binarios), compilación LaTeX real (cola BullMQ + worker `latexmk` aislado + canal WS de estado) y vista previa de PDF. Verificado de extremo a extremo tanto por API como desde el navegador.
 - ✅ **Fase 2 — Colaboración en tiempo real**: edición colaborativa con Yjs + Hocuspocus (autenticación por proyecto y rol en el propio handshake, viewers en modo solo-lectura a nivel de protocolo), cursores en vivo vía awareness, deshacer/rehacer colaborativo, y comentarios anclados con posiciones relativas de Yjs (sobreviven a ediciones concurrentes). La compilación ahora lee el contenido en vivo de los documentos Yjs. Verificado con dos usuarios simultáneos editando el mismo fichero.
 - ✅ **Fase 3 — Historial de versiones y plantillas**: snapshots automáticos (barrido periódico sobre los Y.Doc modificados) + versiones manuales con nombre + diff (`diff-match-patch`) + restaurar de forma no destructiva (el restore crea una nueva versión, nunca borra historial). 4 plantillas (artículo, tesis multi-fichero, CV, presentación Beamer) con galería en el dashboard y flujo "crear proyecto desde plantilla". Verificado de extremo a extremo por API y en el navegador.
-- ✅ **Fase 4 — Pulido**: modal de ajustes del proyecto (renombrar, borrar con confirmación, listar/gestionar miembros y sus roles, generar enlaces de invitación con "Copiar"), flujo de aceptar invitación (`/join/:token`, con redirección a login/registro preservando el destino), y sustitución de `window.prompt`/`confirm`/`alert` por diálogos propios en toda la app. Verificado en el navegador.
+- ✅ **Fase 4 — Pulido**: modal de ajustes del proyecto (renombrar, borrar con confirmación, listar/gestionar miembros y sus roles, generar enlaces de invitación con "Copiar"), flujo de aceptar invitación (`/join/:token`, con redirección al login preservando el destino), y sustitución de `window.prompt`/`confirm`/`alert` por diálogos propios en toda la app. Verificado en el navegador.

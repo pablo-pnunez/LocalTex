@@ -21,15 +21,30 @@ interface ProcessResult {
   timedOut: boolean;
 }
 
+/**
+ * Matar solo a latexmk dejaría vivo a pdflatex: seguiría consumiendo CPU y,
+ * al conservar abierta la salida, el trabajo no terminaría nunca.
+ */
+function killProcessGroup(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL"); // pid negativo = el grupo entero
+  } catch {
+    // el grupo ya había terminado
+  }
+}
+
 function runWithTimeout(command: string, args: string[], cwd: string, timeoutMs: number): Promise<ProcessResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: { ...process.env, HOME: cwd } });
+    // detached: el hijo encabeza su propio grupo de procesos, para poder matar
+    // de golpe a latexmk y a lo que este lance (pdflatex, bibtex…).
+    const child = spawn(command, args, { cwd, env: { ...process.env, HOME: cwd }, detached: true });
     let output = "";
     let timedOut = false;
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killProcessGroup(child.pid);
     }, timeoutMs);
 
     child.stdout.on("data", (chunk) => (output += chunk.toString()));
@@ -68,18 +83,14 @@ export async function runLatexCompile(data: CompileJobData): Promise<CompileJobR
     data.mainFilePath
   ];
 
-  const { output, exitCode, timedOut } = await runWithTimeout(
-    "latexmk",
-    args,
-    data.workspacePath,
-    env.COMPILE_TIMEOUT_SECONDS * 1000
-  );
+  const timeoutSeconds = data.timeoutSeconds ?? env.COMPILE_TIMEOUT_SECONDS;
+  const { output, exitCode, timedOut } = await runWithTimeout("latexmk", args, data.workspacePath, timeoutSeconds * 1000);
 
   const log = parseLatexLog(output);
   if (timedOut) {
     log.push({
       severity: "error",
-      message: `Compilación cancelada: excedió el límite de ${env.COMPILE_TIMEOUT_SECONDS}s`,
+      message: `Compilación cancelada: excedió el límite de ${timeoutSeconds}s`,
       file: null,
       line: null
     });

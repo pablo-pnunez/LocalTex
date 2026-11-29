@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { registerRequestSchema, loginRequestSchema, type AuthResponse } from "@localtex/shared-types";
+import { loginRequestSchema, type AuthConfig, type AuthResponse } from "@localtex/shared-types";
 import { env } from "../../env.js";
 import { authenticate } from "../../plugins/authenticate.js";
-import { getUserById, loginUser, loginWithOidc, logoutSession, refreshSession, registerUser } from "./service.js";
+import { AccountDisabledError, getUserById, loginUser, loginWithOidc, logoutSession, refreshSession } from "./service.js";
 import { buildAuthorizationUrl, completeAuthorization, isOidcEnabled, type OidcLoginState } from "./oidc.js";
 
 const REFRESH_COOKIE = "localtex_refresh_token";
@@ -28,13 +28,6 @@ function clearRefreshCookie(reply: FastifyReply) {
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post("/auth/register", async (req, reply) => {
-    const body = registerRequestSchema.parse(req.body);
-    const { user, accessToken, refreshToken } = await registerUser(body);
-    setRefreshCookie(reply, refreshToken);
-    return reply.status(201).send({ user, accessToken } satisfies AuthResponse);
-  });
-
   app.post("/auth/login", async (req, reply) => {
     const body = loginRequestSchema.parse(req.body);
     const { user, accessToken, refreshToken } = await loginUser(body);
@@ -63,7 +56,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.status(204).send();
   });
 
-  app.get("/auth/config", async () => ({ oidcEnabled: isOidcEnabled() }));
+  app.get("/auth/config", async (): Promise<AuthConfig> => ({ oidcEnabled: isOidcEnabled() }));
 
   app.get("/auth/oidc/login", async (req, reply) => {
     if (!isOidcEnabled()) return reply.status(404).send({ error: "Login con Keycloak no configurado" });
@@ -85,7 +78,7 @@ export async function authRoutes(app: FastifyInstance) {
 
     const raw = req.cookies[OIDC_COOKIE];
     reply.clearCookie(OIDC_COOKIE, { path: "/auth/oidc" });
-    const failure = () => reply.redirect(`${env.WEB_URL}/login?error=oidc`);
+    const failure = (reason = "oidc") => reply.redirect(`${env.WEB_URL}/login?error=${reason}`);
     if (!raw) return failure();
 
     try {
@@ -98,7 +91,7 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.redirect(`${env.WEB_URL}${sanitizeReturnTo(loginState.returnTo)}`);
     } catch (err) {
       req.log.warn({ err }, "Fallo en el callback de Keycloak");
-      return failure();
+      return failure(err instanceof AccountDisabledError ? "disabled" : "oidc");
     }
   });
 

@@ -3,6 +3,7 @@ import type { CreateFileRequest, FileType, ProjectFile, UpdateFileRequest } from
 import { AppError } from "../../errors.js";
 import { storage, storageKeyForProjectFile } from "../../storage/index.js";
 import { readYjsDocumentText, seedYjsDocument } from "./yjs-sync.js";
+import { assertStorage, withProjectOwnerLock } from "../quotas/service.js";
 
 export class FileError extends AppError {
   constructor(message: string, statusCode: 400 | 404 | 409 = 400) {
@@ -66,6 +67,10 @@ export async function getFileContent(projectId: string, fileId: string): Promise
 }
 
 export async function createFile(projectId: string, input: CreateFileRequest): Promise<ProjectFile> {
+  return withProjectOwnerLock(projectId, (ownerId) => createFileLocked(ownerId, projectId, input));
+}
+
+async function createFileLocked(ownerId: string, projectId: string, input: CreateFileRequest): Promise<ProjectFile> {
   const existing = await prisma.projectFile.findUnique({
     where: { projectId_path: { projectId, path: input.path } }
   });
@@ -73,6 +78,7 @@ export async function createFile(projectId: string, input: CreateFileRequest): P
 
   const isTextType = input.type === "tex" || input.type === "bib";
   const content = input.content ?? (isTextType ? "" : "");
+  await assertStorage(ownerId, Buffer.byteLength(content));
   const hasMainFile = await prisma.projectFile.findFirst({ where: { projectId, isMainFile: true } });
   const isMainFile = !hasMainFile && input.type === "tex";
 
@@ -107,12 +113,26 @@ export async function createFileFromUpload(
   // un fichero de texto fantasma, sin contenido, en el editor colaborativo.
   const inferredType = inferFileType(path);
   const type: FileType = inferredType === "tex" || inferredType === "bib" ? "other" : inferredType;
-  const existing = await prisma.projectFile.findUnique({ where: { projectId_path: { projectId, path } } });
-  if (existing) {
-    if (!overwrite) throw new FileError("Ya existe un fichero con esa ruta", 409);
-    if (existing.type === "tex" || existing.type === "bib") {
-      return updateFile(projectId, existing.id, { content: content.toString("utf8") });
+
+  return withProjectOwnerLock(projectId, async (ownerId) => {
+    const existing = await prisma.projectFile.findUnique({ where: { projectId_path: { projectId, path } } });
+    if (existing && !overwrite) throw new FileError("Ya existe un fichero con esa ruta", 409);
+    if (existing && (existing.type === "tex" || existing.type === "bib")) {
+      return updateFileLocked(ownerId, projectId, existing.id, { content: content.toString("utf8") });
     }
+    await assertStorage(ownerId, content.byteLength - (existing?.sizeBytes ?? 0));
+    return writeUpload(projectId, path, type, content, existing);
+  });
+}
+
+async function writeUpload(
+  projectId: string,
+  path: string,
+  type: FileType,
+  content: Buffer,
+  existing: { id: string; storageKey: string } | null
+): Promise<ProjectFile> {
+  if (existing) {
     await storage.saveFile(existing.storageKey, content);
     const replaced = await prisma.projectFile.update({
       where: { id: existing.id },
@@ -133,7 +153,18 @@ export async function createFileFromUpload(
 }
 
 export async function updateFile(projectId: string, fileId: string, input: UpdateFileRequest): Promise<ProjectFile> {
+  return withProjectOwnerLock(projectId, (ownerId) => updateFileLocked(ownerId, projectId, fileId, input));
+}
+
+async function updateFileLocked(
+  ownerId: string,
+  projectId: string,
+  fileId: string,
+  input: UpdateFileRequest
+): Promise<ProjectFile> {
   const file = await getFileMeta(projectId, fileId);
+  // Antes de tocar nada: si no cabe, la petición entera se rechaza.
+  if (input.content !== undefined) await assertStorage(ownerId, Buffer.byteLength(input.content) - file.sizeBytes);
 
   if (input.path && input.path !== file.path) {
     const clash = await prisma.projectFile.findUnique({
