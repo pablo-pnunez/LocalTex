@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">
+  <title>comando-icono</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path id="Fondo" d="M112 0 L400 0 C461.856 0 512 50.144 512 112 L512 400 C512 461.856 461.856 512 400 512 L112 512 C50.144 512 0 461.856 0 400 L0 112 C0 50.144 50.144 0 112 0 Z" fill="#1f7a4a"/>
+    <polygon id="Barra_invertida" data-name="Barra invertida" points="96,128 160,128 288,384 224,384" fill="#ffffff"/>
+    <rect id="Cursor" x="320" y="320" width="96" height="64" fill="#8ee0b3"/>
+  </g>
+</svg>

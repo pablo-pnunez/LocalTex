@@ -29,7 +29,6 @@
   --warning: #e3a542;
   --text: #e7ebf0;
   --text-muted: #8996a4;
-  --logo-bg: #2fa968;
   /* Verde de marca para las páginas de proyectos y administración: de relleno
      (con texto blanco) y como color de texto o borde sobre el fondo. */
   --brand: #1f7a4a;
@@ -80,7 +79,6 @@
   --warning: #8a5a00;
   --text: #17201c;
   --text-muted: #52605a;
-  --logo-bg: #1f7a4a;
   --brand-text: #1f7a4a;
   --brand-soft: rgba(31, 122, 74, 0.18);
   --border-hover: #52605a;
@@ -188,27 +186,11 @@ a {
   color: var(--accent);
 }
 
-/* Marca: un cuadrado de color con "L" junto al nombre "LocalTex" */
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.brand-mark {
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 7px;
-  background: var(--logo-bg);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 0.95rem;
-  flex-shrink: 0;
-}
-
 /* Auth */
+.auth-brand {
+  display: flex;
+  margin-top: 0;
+}
 .auth-layout {
   min-height: 100vh;
   display: flex;
@@ -357,7 +339,6 @@ a {
   --accent-soft: var(--brand-soft);
   --accent-green: var(--brand);
   --accent-green-hover: var(--brand-hover);
-  --logo-bg: var(--brand);
 }
 .shelf {
   min-height: 100vh;
@@ -394,10 +375,9 @@ a {
   padding-bottom: 10px;
 }
 .shelf-brand {
-  color: var(--text);
-  font-size: 1.2rem;
-  font-weight: 700;
-  text-decoration: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
 }
 .shelf-nav {
   display: flex;
@@ -745,23 +725,13 @@ a {
 .editor-home {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  min-width: 32px;
   min-height: 32px;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  text-decoration: none;
+  border-radius: 6px;
 }
 .editor-home:hover {
-  color: var(--text);
-}
-.editor-home .brand-mark {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 6px;
-  font-size: 0.85rem;
-}
-.editor-breadcrumb {
-  color: var(--text-muted);
+  background: var(--bg-subtle);
 }
 .editor-header h1 {
   min-width: 0;

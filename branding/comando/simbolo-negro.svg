@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="256" viewBox="0 0 320 256">
+  <title>comando-simbolo</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <polygon id="Barra_invertida" data-name="Barra invertida" points="0,0 64,0 192,256 128,256" fill="#17201c"/>
+    <rect id="Cursor" x="224" y="192" width="96" height="64" fill="#17201c"/>
+  </g>
+</svg>

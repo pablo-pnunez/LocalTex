@@ -27,6 +27,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { IconRail, type RailPanel } from "../components/IconRail.js";
 import { AddIcon, NewFolderIcon, MoreIcon, PlayIcon, TerminalIcon, DownloadArrowIcon } from "../components/icons.js";
 import { ThemeToggle } from "../components/ThemeToggle.js";
+import { LogoMark } from "../components/Logo.js";
 import { FOLDER_MARKER_FILENAME } from "../lib/file-tree.js";
 import { useAuthStore } from "../state/auth-store.js";
 
@@ -819,12 +820,8 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     <div className="editor-layout">
       <header className="editor-header">
         <Link to="/" className="editor-home" title="Volver a Proyectos" aria-label="Volver a Proyectos">
-          <span className="brand-mark">L</span>
-          <span>Proyectos</span>
+          <LogoMark />
         </Link>
-        <span className="editor-breadcrumb" aria-hidden="true">
-          /
-        </span>
         {editingProjectName ? (
           <input
             ref={projectNameInputRef}
