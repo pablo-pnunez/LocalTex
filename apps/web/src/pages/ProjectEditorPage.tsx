@@ -1160,7 +1160,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
           title="Sobrescribir ficheros"
           message={
             overwriteTarget.length === 1
-              ? `Ya existe "${overwriteTarget[0].path}". ¿Quieres sobrescribirlo?`
+              ? `Ya existe "${overwriteTarget[0]!.path}". ¿Quieres sobrescribirlo?`
               : `Ya existen estos ficheros: ${overwriteTarget.map((e) => `"${e.path}"`).join(", ")}. ¿Quieres sobrescribirlos?`
           }
           confirmLabel="Sobrescribir"

@@ -13,9 +13,12 @@ const LEVELS: Record<string, number> = { part: 0, chapter: 0, section: 1, subsec
 function parseOutline(text: string): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
   text.split("\n").forEach((raw, i) => {
-    const line = raw.split(/(?<!\\)%/)[0];
+    const line = raw.split(/(?<!\\)%/)[0] ?? "";
     const m = SECTION_RE.exec(line);
-    if (m) entries.push({ line: i + 1, level: LEVELS[m[1]], title: m[2].trim() || m[1] });
+    if (!m) return;
+    // Los dos grupos de SECTION_RE son obligatorios: los valores por defecto son solo para el tipado.
+    const [, command = "", title = ""] = m;
+    entries.push({ line: i + 1, level: LEVELS[command] ?? 0, title: title.trim() || command });
   });
   return entries;
 }
@@ -34,7 +37,7 @@ export function OutlinePanel({ editorRef, onGoToLine }: OutlinePanelProps) {
       const text = editorRef.current?.getTextRange(0, Number.MAX_SAFE_INTEGER) ?? "";
       const next = parseOutline(text);
       setEntries((prev) =>
-        prev.length === next.length && prev.every((e, i) => e.line === next[i].line && e.title === next[i].title && e.level === next[i].level)
+        prev.length === next.length && prev.every((e, i) => e.line === next[i]?.line && e.title === next[i]?.title && e.level === next[i]?.level)
           ? prev
           : next
       );
