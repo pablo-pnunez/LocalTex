@@ -1,0 +1,31 @@
+import { z } from "zod";
+
+/**
+ * Validación de variables de entorno al arrancar. Falla rápido y con un
+ * mensaje claro si falta algo, en vez de fallar más tarde de forma opaca.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  API_PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(1),
+  JWT_REFRESH_SECRET: z.string().min(1),
+  JWT_ACCESS_TTL: z.string().default("15m"),
+  JWT_REFRESH_TTL: z.string().default("30d"),
+  // Keycloak (OIDC). Opcionales: si falta alguna, el login por Keycloak queda deshabilitado.
+  KEYCLOAK_ISSUER: z.string().url().optional(),
+  KEYCLOAK_CLIENT_ID: z.string().min(1).optional(),
+  KEYCLOAK_CLIENT_SECRET: z.string().min(1).optional(),
+  OIDC_REDIRECT_URI: z.string().url().optional(),
+  // Solo para desarrollo: permite un issuer http:// (Keycloak sin TLS). Por defecto desactivado.
+  OIDC_ALLOW_INSECURE_HTTP: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  WEB_URL: z.string().url().default("http://localhost:5173"),
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_PATH: z.string().min(1),
+  WORKSPACES_PATH: z.string().default("/workspaces"),
+  TEMPLATES_PATH: z.string().default("../../packages/templates"),
+  AUTO_SNAPSHOT_INTERVAL_MINUTES: z.coerce.number().int().positive().default(5)
+});
+
+export const env = envSchema.parse(process.env);

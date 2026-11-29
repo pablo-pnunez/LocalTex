@@ -1,0 +1,2141 @@
+/* Altura común de la fila superior de las 3 columnas: cabecera del panel
+   lateral, pestañas del editor y barra del PDF. */
+:root {
+  --editor-tabs-height: 2.5rem;
+  --editor-toolbar-height: 2.5rem;
+  --topbar-height: var(--editor-tabs-height);
+  --footer-height: 2.2rem;
+}
+:root {
+  color-scheme: dark;
+  --border: #2c3742;
+  --bg-app: #10151b;
+  --bg-subtle: #171f27;
+  --bg-elevated: #202b35;
+  --bg-panel: #12181f;
+  --bg-rail: #0c1116;
+  --bg-rail-hover: #1b242d;
+  --text-rail: #93a1af;
+  --text-rail-active: #ffffff;
+  --accent: #5b8dfa;
+  --accent-soft: rgba(91, 141, 250, 0.18);
+  --accent-green: #2fa968;
+  --accent-green-hover: #279357;
+  --accent-green-soft: rgba(47, 169, 104, 0.18);
+  --accent-amber: #e3a542;
+  --accent-amber-soft: rgba(227, 165, 66, 0.18);
+  --error: #f0685f;
+  --error-soft: rgba(240, 104, 95, 0.18);
+  --warning: #e3a542;
+  --text: #e7ebf0;
+  --text-muted: #8996a4;
+  --logo-bg: #2fa968;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Fondo explícito: sin esto, el navegador puede aplicar su propio tema
+   oscuro automático a la página (prefers-color-scheme / "auto dark theme"),
+   dando un resultado inconsistente entre usuarios. */
+html {
+  background: var(--bg-app);
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--bg-app);
+}
+
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.primary-button {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: white;
+  font-weight: 600;
+}
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-green-hover);
+  border-color: var(--accent-green-hover);
+}
+
+button:hover:not(:disabled) {
+  border-color: #435364;
+}
+
+/* Enlace con apariencia de botón (p. ej. "Entrar con Keycloak"). */
+.oidc-button {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 0.75rem;
+  text-align: center;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+}
+.oidc-button:hover {
+  border-color: #435364;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--bg-elevated);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+a {
+  color: var(--accent);
+}
+
+/* Marca: un cuadrado de color con "L" junto al nombre "LocalTex" */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.brand-mark {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 7px;
+  background: var(--logo-bg);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+/* Auth */
+.auth-layout {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-subtle);
+}
+.auth-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2rem;
+  width: 320px;
+}
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.auth-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+.form-error {
+  color: var(--error);
+  font-size: 0.85rem;
+}
+
+/* Dashboard: sidebar oscura (misma paleta que la barra de iconos del editor) + contenido */
+.dashboard-shell {
+  display: flex;
+  min-height: 100vh;
+}
+.dashboard-sidebar {
+  width: 230px;
+  flex-shrink: 0;
+  background: var(--bg-rail);
+  color: var(--text-rail);
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 0;
+}
+.dashboard-sidebar-brand {
+  padding: 0 1.25rem 1.5rem;
+  color: white;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.dashboard-nav {
+  display: flex;
+  flex-direction: column;
+}
+.dashboard-nav-item {
+  padding: 0.55rem 1.25rem;
+  font-size: 0.88rem;
+  border-left: 3px solid transparent;
+  cursor: default;
+}
+.dashboard-nav-item.active {
+  background: var(--bg-rail-hover);
+  color: white;
+  border-left-color: var(--accent-green);
+  font-weight: 600;
+}
+.dashboard-sidebar-footer {
+  margin-top: auto;
+  padding: 1rem 1.25rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.dashboard-sidebar-user {
+  font-size: 0.82rem;
+  color: white;
+}
+.dashboard-sidebar-footer button {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--text-rail);
+}
+.dashboard-sidebar-footer button:hover {
+  background: var(--bg-rail-hover);
+  color: white;
+}
+.dashboard-main {
+  flex: 1;
+  max-width: 900px;
+  padding: 2rem 2.5rem;
+  overflow-y: auto;
+}
+.dashboard-main h2 {
+  font-size: 1.05rem;
+}
+
+/* Tabla de proyectos, como la vista "All projects" de Overleaf */
+.project-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.project-table th {
+  text-align: left;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+.project-table td {
+  padding: 0.6rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.project-table tr:hover {
+  background: var(--bg-subtle);
+}
+.project-name-link {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+.project-name-link:hover {
+  color: var(--accent);
+}
+.project-updated-at {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.project-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.2rem;
+  opacity: 0;
+}
+.project-table tr:hover .project-row-actions {
+  opacity: 1;
+}
+
+.template-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 0.8rem;
+}
+.template-card span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+.template-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.inline-form {
+  display: flex;
+  gap: 0.5rem;
+}
+.inline-form input {
+  flex: 1;
+}
+.zip-import-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.zip-import-hint {
+  font-size: 0.75rem;
+}
+
+/* Editor: shell general (barra superior + workspace) */
+.editor-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg-app);
+}
+.editor-header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--border);
+  /* Zonas de "chrome" (barras/paneles) en gris claro, contenido real (editor,
+     PDF) en blanco — así se distinguen visualmente, como en Overleaf. */
+  background: var(--bg-subtle);
+}
+.back-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.back-button:hover {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+.editor-header h1 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0;
+  flex: 1;
+}
+.project-title-editable {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0.15rem 0.4rem;
+  margin: -0.15rem -0.4rem;
+}
+.project-title-editable:hover {
+  background: var(--bg-elevated);
+}
+.project-title-input {
+  flex: 1;
+  font-size: 0.95rem;
+  font-weight: 600;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.save-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  min-width: 5.5rem;
+}
+.editor-workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+/* Barra vertical de iconos (como la de Overleaf), fija a la izquierda */
+.icon-rail {
+  width: 48px;
+  flex-shrink: 0;
+  background: var(--bg-rail);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.6rem 0;
+  gap: 0.25rem;
+}
+.rail-spacer {
+  flex: 1;
+}
+.rail-button {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-rail);
+  padding: 0;
+}
+.rail-button:hover {
+  background: var(--bg-rail-hover);
+  color: var(--text-rail-active);
+}
+.rail-button.active {
+  background: var(--accent-green);
+  color: white;
+}
+
+/* Panel secundario (ficheros / comentarios / historial), alterna según la barra de iconos.
+   El ancho lo fija un estilo inline (resizable, ver ResizeHandle) — flex-shrink:0 evita que
+   el flex del layout lo comprima por debajo de ese ancho. */
+.side-panel {
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.side-panel h3 {
+  color: var(--text);
+}
+/* Cabecera de las 3 secciones del panel lateral (Ficheros/Comentarios/
+   Historial) — misma altura, tipografía y separación en las tres, para que
+   se lean como variantes del mismo componente y no como paneles distintos. */
+.file-tree-header,
+.comments-panel-header,
+.versions-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: var(--topbar-height);
+}
+/* Comentarios/Historial no tienen (a diferencia de Ficheros) un contenedor
+   propio para la cabecera — viven dentro del mismo panel con padding que su
+   lista, así que la cabecera "rompe" ese padding con margen negativo para
+   quedar a ras de borde, igual que la de Ficheros. */
+.comments-panel-header,
+.versions-panel-header {
+  margin: -0.75rem -0.75rem 0.75rem;
+}
+.file-tree-header h3,
+.comments-panel-header h3,
+.versions-panel-header h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-tree-header-actions {
+  display: flex;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+.file-tree-menu {
+  position: relative;
+}
+.file-tree-menu-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 0.3rem;
+  z-index: 20;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 0.35rem;
+  min-width: 12rem;
+}
+.file-tree-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.82rem;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.file-tree-menu-item:hover {
+  background: var(--bg-subtle);
+}
+.file-tree-menu-item input {
+  cursor: pointer;
+}
+
+/* Botón de acción compartido por las cabeceras de panel lateral — variante
+   solo-icono (Ficheros) o icono+texto (Comentarios/Historial). */
+.panel-action-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.32rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.panel-action-button svg {
+  flex-shrink: 0;
+}
+.panel-action-button:hover:not(:disabled) {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+.panel-action-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.panel-action-button-icon {
+  padding: 0.32rem;
+}
+.file-tree {
+  flex: 1;
+  padding: 0 0.5rem 0.75rem;
+  min-height: 60px;
+  border-radius: 6px;
+}
+.file-tree.drag-over {
+  background: var(--accent-soft);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+.file-tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.file-tree-empty {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  padding: 0.5rem;
+  text-align: center;
+}
+.file-item,
+.folder-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-left: 3px solid transparent;
+  background: none;
+  padding: 0.32rem 0.5rem 0.32rem calc(0.5rem - 3px);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.85rem;
+}
+.file-icon {
+  flex-shrink: 0;
+}
+.file-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-item:hover,
+.folder-item:hover {
+  background: var(--bg-elevated);
+}
+.file-item.active {
+  background: var(--bg-elevated);
+  border-left-color: var(--accent);
+  font-weight: 600;
+  color: var(--accent);
+}
+.folder-item {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.folder-item.drag-over {
+  background: var(--accent-soft);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+.folder-caret {
+  display: inline-block;
+  width: 0.9em;
+}
+
+/* Fila de fichero/carpeta con acciones (renombrar/borrar) reveladas al pasar el ratón */
+.file-row,
+.folder-row {
+  position: relative;
+}
+.file-row .row-actions,
+.folder-row > .row-actions {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  display: none;
+  gap: 0.1rem;
+  background: var(--bg-subtle);
+}
+.file-row:hover .row-actions,
+.file-row .row-actions.open,
+.folder-row:hover > .row-actions {
+  display: flex;
+}
+.row-menu {
+  position: relative;
+}
+.row-menu-dropdown {
+  min-width: 11rem;
+}
+.file-tree-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.file-tree-menu-item.danger {
+  color: #e5574c;
+}
+.row-action-button {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: transparent;
+}
+.row-action-button:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+/* Columna del editor de código — ancho fijado por estilo inline (resizable) */
+.editor-column {
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+.editor-tabs {
+  box-sizing: border-box;
+  height: var(--editor-tabs-height);
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+.editor-tabs-empty {
+  min-height: var(--editor-tabs-height);
+}
+.editor-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.7rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.editor-tab:hover {
+  color: var(--text);
+  background: var(--bg-elevated);
+}
+.editor-tab-active {
+  color: var(--text);
+  background: var(--bg-app);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.editor-tab-name {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-tab-close {
+  padding: 0 0.2rem;
+  font-size: 0.9rem;
+  line-height: 1;
+  color: var(--text-muted);
+  border: none;
+  background: none;
+  border-radius: 4px;
+}
+.editor-tab-close:hover {
+  color: var(--text);
+  background: var(--border);
+}
+.editor-tab-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 0.2rem;
+  z-index: 20;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 0.35rem;
+  min-width: 11rem;
+  display: flex;
+  flex-direction: column;
+}
+.editor-tab-menu button {
+  justify-content: flex-start;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  border-radius: 5px;
+  font-size: 0.82rem;
+  font-weight: 400;
+  background: none;
+  color: var(--text);
+  white-space: nowrap;
+  text-align: left;
+}
+.editor-tab-menu button:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+.code-editor {
+  flex: 1;
+  min-height: 0;
+  /* El color de fondo real lo pone el tema "oneDark" de CodeMirror (ver
+     CollaborativeEditor.tsx); esto solo evita un parpadeo claro antes de
+     que el editor monte. */
+  background: #282c34;
+}
+
+/* Visor de ficheros no editables (imagen/PDF/otros) — ver FileViewer.tsx */
+.file-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #282c34;
+  overflow: auto;
+}
+.file-viewer-message {
+  flex-direction: column;
+  gap: 0.9rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.file-viewer-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.file-viewer-pdf {
+  padding: 0;
+}
+.file-viewer-pdf embed {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.code-editor .cm-editor {
+  height: 100%;
+  font-size: 0.9rem;
+}
+.code-editor .cm-scroller {
+  overflow: auto;
+}
+/* Líneas con comentarios: el propio número de línea cambia de fondo (en vez
+   de un punto aparte al lado) — ver CollaborativeEditor.tsx (gutterLineClass).
+   Se aplica a TODOS los márgenes de esa línea (números + plegado), así que
+   pinta una franja continua fácil de ver de un vistazo. */
+.cm-gutterElement.cm-comment-line-active,
+.cm-gutterElement.cm-comment-line-resolved {
+  cursor: pointer;
+}
+.cm-gutterElement.cm-comment-line-active {
+  background: var(--accent);
+  color: #0b1424 !important;
+  font-weight: 700;
+  border-radius: 3px;
+}
+.cm-gutterElement.cm-comment-line-resolved {
+  background: rgba(137, 150, 164, 0.35);
+  border-radius: 3px;
+}
+/* Resaltado del texto exacto de un comentario mientras se revisa — ver
+   highlightRangeField en CollaborativeEditor.tsx. */
+.cm-comment-highlight {
+  background: rgba(91, 141, 250, 0.35);
+  border-radius: 2px;
+}
+
+/* "Modo revisión": decoración inline de cambios pendientes (ver CollaborativeEditor.tsx) */
+.cm-tracked-insert {
+  background: rgba(66, 199, 129, 0.22);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-green);
+}
+.cm-tracked-delete {
+  background: rgba(224, 91, 91, 0.22);
+  text-decoration: line-through;
+  text-decoration-color: #e05b5b;
+}
+
+/* Botón flotante "Comentar" sobre una selección de texto (posicionado en
+   coordenadas de viewport, ver CollaborativeEditor.tsx). */
+.comment-selection-bubble {
+  position: fixed;
+  transform: translate(-50%, calc(-100% - 8px));
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--accent-green);
+  border: none;
+  color: white;
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.comment-selection-bubble:hover {
+  background: var(--accent-green-hover);
+}
+
+/* Barra de formato encima del editor */
+.editor-toolbar {
+  box-sizing: border-box;
+  min-height: var(--editor-toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-wrap: wrap;
+}
+.editor-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+/* Especificidad extra (dos clases) para ganarle a `.editor-toolbar button`,
+   que de otro modo aplanaría el fondo/borde de estos dos botones. */
+.editor-toolbar-actions .primary-button {
+  background: var(--accent-green);
+  border: 1px solid var(--accent-green);
+  color: white;
+  font-weight: 600;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.82rem;
+  min-width: unset;
+}
+.editor-toolbar-actions .primary-button:hover:not(:disabled) {
+  background: var(--accent-green-hover);
+  border-color: var(--accent-green-hover);
+}
+.editor-toolbar-actions .toggle-button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* Modo revisión activo: barra y editor en ámbar para que no pase desapercibido */
+.review-mode .editor-toolbar {
+  background: var(--accent-amber-soft);
+  border-bottom-color: var(--accent-amber);
+}
+.review-mode .code-editor {
+  box-shadow: inset 0 0 0 3px var(--accent-amber);
+}
+.review-mode .editor-toolbar-actions .toggle-button.active {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+  color: #1a1305;
+  font-weight: 600;
+}
+.review-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: #1a1305;
+  animation: review-pulse 1.6s ease-in-out infinite;
+}
+@keyframes review-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.editor-toolbar button {
+  border: 1px solid transparent;
+  background: none;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.82rem;
+  border-radius: 5px;
+  min-width: 1.8rem;
+}
+.editor-toolbar button:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+.toolbar-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+  margin: 0 0.25rem;
+}
+.toolbar-symbols {
+  position: relative;
+}
+.symbols-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(4, 1.8rem);
+  gap: 0.15rem;
+}
+.symbols-dropdown button {
+  min-width: unset;
+  font-size: 1rem;
+}
+
+/* Barra inferior de opciones: misma altura en las 3 columnas (panel lateral,
+   editor, PDF) para que queden alineadas. */
+.panel-footer-bar {
+  box-sizing: border-box;
+  height: var(--footer-height);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 0.75rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.footer-toggle-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  position: relative;
+}
+.footer-toggle-button.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.side-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.outline-panel {
+  flex-shrink: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  padding: 0.4rem 0.25rem;
+}
+.outline-panel-title {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.outline-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.outline-entry {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 4px;
+}
+.outline-entry:hover {
+  background: var(--bg-elevated);
+}
+.outline-empty {
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.status-bar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+.status-bar-toggle input {
+  cursor: pointer;
+}
+.status-bar-word-count {
+  margin-left: auto;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+/* Barras de redimensionado entre columnas */
+.resize-handle {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  touch-action: none;
+}
+.resize-handle:hover,
+.resize-handle:active {
+  background: var(--accent);
+  opacity: 0.4;
+}
+
+/* Mientras se arrastra un separador, ningún <iframe> (p.ej. la vista previa
+   del PDF) debe poder "robarse" los eventos de ratón — ver ResizeHandle.tsx. */
+body.resizing-columns iframe {
+  pointer-events: none;
+}
+
+/* Columna de vista previa de PDF, siempre visible a la derecha */
+.preview-column {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+
+/* Visor de PDF renderizado con pdf.js (ver PdfPreview.tsx): barra de
+   herramientas propia (zoom, ajustar al ancho, página, descargar) + un
+   scroll continuo de páginas, cada una en su propio <canvas>. */
+.pdf-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-toolbar {
+  box-sizing: border-box;
+  height: var(--topbar-height);
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+.pdf-toolbar-button {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.pdf-toolbar-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--error);
+  color: white;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+.pdf-toolbar-button:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+.pdf-toolbar-button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.pdf-toolbar-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pdf-zoom-select {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 0.2rem 0.3rem;
+  font-size: 0.78rem;
+  max-width: 9rem;
+}
+.pdf-zoom-readout {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  padding: 0 0.2rem;
+  min-width: 2.6rem;
+  text-align: center;
+}
+.pdf-toolbar-divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.2rem 0.35rem;
+  background: var(--border);
+}
+.pdf-toolbar-spacer {
+  flex: 1;
+}
+.pdf-page-indicator {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding: 0 0.3rem;
+  white-space: nowrap;
+}
+.pdf-page-input {
+  width: 2.6rem;
+  padding: 0.15rem 0.3rem;
+  font-size: 0.78rem;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.pdf-viewer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.pdf-pages {
+  flex: 1;
+  overflow-y: auto;
+  /* Reserva siempre el hueco de la barra de scroll, aparezca o no: sin esto,
+     en modo "ajustar al ancho" se puede entrar en un bucle infinito —
+     aparece la barra -> se reduce el ancho disponible -> la página se
+     reescala más pequeña -> ya no hace falta scroll -> desaparece la barra
+     -> vuelve a haber más ancho -> la página crece -> vuelve a hacer falta
+     scroll -> parpadeo sin fin. Con el hueco fijo, el ancho disponible nunca
+     cambia por culpa de la propia barra. */
+  scrollbar-gutter: stable;
+  padding: 0.75rem 0.75rem 2rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+.pdf-page {
+  position: relative;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+  flex-shrink: 0;
+}
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Capa de texto invisible superpuesta al canvas — permite seleccionar y
+   copiar el texto del PDF. Basada en la hoja de estilos estándar de pdf.js. */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+}
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.textLayer ::selection {
+  background: rgba(91, 141, 250, 0.4);
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.textLayer .endOfContent.active {
+  top: 0;
+}
+/* Aviso breve de "aquí" tras un salto de sincronización código→PDF. */
+.pdf-sync-flash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  background: var(--accent);
+  opacity: 0.35;
+  border-radius: 3px;
+  pointer-events: none;
+  animation: pdf-sync-flash-fade 1.2s ease-out forwards;
+}
+@keyframes pdf-sync-flash-fade {
+  0% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.pdf-placeholder {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 1rem;
+}
+.compile-log {
+  max-height: 30%;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+.compile-log-entry {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+.compile-log-error {
+  color: var(--error);
+}
+.compile-log-warning {
+  color: var(--warning);
+}
+.compile-log-location {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Colaboración */
+.online-users {
+  display: flex;
+}
+.online-user-badge {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 2px solid var(--bg-subtle);
+  margin-left: -0.5rem;
+}
+.online-user-badge:first-child {
+  margin-left: 0;
+}
+
+/* Cursores remotos: y-codemirror.next genera clases .cm-ySelection y variantes
+   con estilos inline de color; esto solo ajusta la etiqueta con el nombre que añade yCollab. */
+.cm-ySelectionInfo {
+  opacity: 0.9;
+  font-size: 0.7rem;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: white;
+  white-space: nowrap;
+}
+
+/* Comentarios */
+.comments-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+}
+.comment-draft-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.comment-draft-form textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  min-height: 4rem;
+  resize: vertical;
+  background: var(--bg-panel);
+}
+.comment-draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.comment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.comment-item {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px 8px 8px 4px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+}
+.comment-item.resolved {
+  border-left-color: var(--border);
+  opacity: 0.65;
+}
+.comment-item p {
+  margin: 0.3rem 0;
+}
+.comment-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+}
+.comment-reply {
+  font-size: 0.8rem;
+  padding: 0.2rem 0;
+  border-top: 1px dashed var(--border);
+  margin-top: 0.3rem;
+}
+.comment-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+.comment-actions button,
+.comment-reply-form {
+  margin-top: 0.4rem;
+}
+.comment-reply-form input {
+  width: 100%;
+  font-size: 0.8rem;
+}
+.comments-empty {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+/* Panel de revisión ("modo revisión" — ver TrackedChangesPanel.tsx) */
+.track-changes-bulk-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.track-changes-bulk-actions button {
+  font-size: 0.72rem;
+  padding: 0.25rem 0.5rem;
+}
+.track-change-text {
+  margin: 0.3rem 0;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.track-change-text-delete {
+  text-decoration: line-through;
+  text-decoration-color: #e05b5b;
+}
+.track-change-text-insert {
+  text-decoration: underline;
+  text-decoration-color: var(--accent-green);
+}
+.track-change-kind {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.track-change-kind-insert {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+.track-change-kind-delete {
+  background: var(--error-soft);
+  color: #ffb4ab;
+}
+.track-change-kind-replace {
+  background: rgba(91, 141, 250, 0.2);
+  color: #9db9ff;
+}
+/* Historial de versiones */
+.versions-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+}
+.version-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.version-item {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 4px 8px 8px 4px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+}
+.version-item-manual {
+  border-left-color: var(--accent-green);
+}
+.version-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.version-badge {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.version-badge-manual {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+.version-sub {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  margin: 0.15rem 0 0.4rem;
+}
+.version-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.version-actions button {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.6rem;
+}
+/* Vista de diferencias entre versiones — pestaña central (ver VersionDiffView.tsx) */
+.diff-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.diff-split-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.diff-split-pane + .diff-split-pane {
+  border-left: 1px solid var(--border);
+}
+.diff-split-pane-header {
+  padding: 0.4rem 0.9rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-split-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.diff-split-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0.8rem 0.9rem;
+  overflow: auto;
+  font-size: 0.82rem;
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #282c34;
+  color: var(--text);
+}
+/* Regla de cambios sobre el scrollbar: una marca roja/verde por cada zona con
+   diferencias, clicable para saltar a ella (ver DiffPane en VersionDiffView.tsx). */
+.diff-split-content::-webkit-scrollbar {
+  width: 14px;
+}
+.diff-split-content::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+.diff-split-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.diff-ruler {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  pointer-events: none;
+}
+.diff-ruler-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  padding: 0;
+  min-height: 3px;
+  border: none;
+  border-radius: 2px;
+  opacity: 0.85;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.diff-ruler-mark:hover:not(:disabled) {
+  opacity: 1;
+  border: none;
+}
+.diff-ruler-removed {
+  background: var(--error);
+}
+.diff-ruler-added {
+  background: var(--accent-green);
+}
+.diff-split-message {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.diff-removed {
+  background: var(--error-soft);
+  color: #ffb4ab;
+  text-decoration: line-through;
+}
+.diff-added {
+  background: var(--accent-green-soft);
+  color: #7ee2ab;
+}
+
+/* Modal genérico (sustituye a window.prompt/confirm) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+.modal-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  width: 400px;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 3rem);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+.modal-card-md {
+  width: 540px;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.1rem 1.25rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.modal-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.modal-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.modal-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+}
+.modal-close:hover:not(:disabled) {
+  background: var(--bg-rail-hover);
+  color: var(--text);
+}
+.modal-body {
+  padding: 1.1rem 1.25rem 1.25rem;
+  overflow-y: auto;
+}
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.modal-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+.modal-form input,
+.modal-form select {
+  width: 100%;
+}
+.modal-message {
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.danger-button {
+  background: var(--error-soft);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+/* Ajustes de proyecto */
+.settings-section {
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.settings-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.count-pill {
+  font-size: 0.68rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  letter-spacing: 0;
+}
+.field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.full-width {
+  width: 100%;
+}
+.field-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.member-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.88rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.member-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 650;
+  font-size: 0.85rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.member-email {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.member-actions select,
+.member-actions button {
+  font-size: 0.78rem;
+  padding: 0.25rem 0.5rem;
+}
+.ghost-danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.ghost-danger:hover:not(:disabled) {
+  color: var(--error);
+  border-color: var(--error-soft);
+  background: var(--error-soft);
+}
+.role-badge {
+  font-size: 0.66rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
+.role-badge-owner {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+.role-badge-editor {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.invite-link-box {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.invite-link-box input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--error-soft);
+  border-radius: 10px;
+  background: rgba(240, 104, 95, 0.05);
+}
+.danger-zone strong {
+  font-size: 0.88rem;
+}
+.danger-zone .field-hint {
+  margin-top: 0.15rem;
+}
+.danger-zone .danger-button {
+  flex: none;
+}
+.modal-body > .settings-section:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* Selects con flecha propia y aire a la derecha (la nativa queda pegada al borde) */
+.modal-body select {
+  appearance: none;
+  padding-right: 2.1rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238996a4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+}
+.modal-body .inline-form > * {
+  min-height: 2.25rem;
+}
+.modal-body .inline-form button {
+  padding: 0.4rem 1rem;
+  white-space: nowrap;
+}
+.modal-body .inline-form select {
+  min-width: 7.5rem;
+}
+.member-actions select {
+  padding-right: 1.8rem;
+  background-position: right 0.55rem center;
+}
+
+/* Recuento de palabras */
+.stat-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 1rem 1.1rem;
+  margin-bottom: 0.75rem;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.stat-hero-value {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.stat-hero-label {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+}
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.stat-tile-value {
+  font-size: 1.35rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.stat-tile-label {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+@media (max-width: 520px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-decoration: underline;
+}
+
+/* Avisos flotantes (p.ej. "la compilación ha fallado") — esquina superior
+   derecha: la inferior la ocupa el registro de compilación (bajo el PDF)
+   cuando está abierto, y ahí se solaparían. */
+.toast-stack {
+  position: fixed;
+  right: 1rem;
+  top: 4.5rem;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 24rem;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: toast-in 0.18s ease-out;
+}
+.toast-error {
+  border-left: 3px solid var(--error);
+}
+.toast-success {
+  border-left: 3px solid var(--accent-green);
+}
+.toast-info {
+  border-left: 3px solid var(--accent);
+}
+.toast-message {
+  flex: 1;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.toast-action {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.6rem;
+  border-color: var(--error);
+  color: var(--error);
+}
+.toast-close {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.toast-close:hover {
+  color: var(--text);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Feedback de compilación en curso */
+.spinner {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.45rem;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.compiling-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.5rem;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.compile-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 5;
+  overflow: hidden;
+  background: var(--accent-soft);
+}
+.compile-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: var(--accent);
+  border-radius: 3px;
+  animation: compile-slide 1.1s ease-in-out infinite;
+}
+@keyframes compile-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
+/* Líneas con error de compilación — ver errorLinesField en CollaborativeEditor.tsx */
+.cm-line.cm-compile-error-line {
+  background: var(--error-soft);
+  box-shadow: inset 3px 0 0 var(--error);
+  text-decoration: underline wavy var(--error);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.cm-gutterElement.cm-compile-error-gutter {
+  background: var(--error);
+  color: #1f0a08 !important;
+  font-weight: 700;
+  border-radius: 3px;
+}
+
+.compile-log-jumpable {
+  cursor: pointer;
+}
+.compile-log-jumpable:hover {
+  background: var(--bg-rail-hover);
+}

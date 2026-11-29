@@ -1,0 +1,7 @@
+{
+  "name": "Currículum",
+  "description": "CV simple sin paquetes externos complejos: datos de contacto, experiencia, educación y habilidades.",
+  "category": "cv",
+  "mainFile": "main.tex",
+  "files": [{ "path": "main.tex", "type": "tex" }]
+}

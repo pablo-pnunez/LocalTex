@@ -1,0 +1,97 @@
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
+import type { CompileEngine, CompileJobData, CompileJobResult } from "@localtex/shared-types";
+import { env } from "./env.js";
+import { parseLatexLog } from "./log-parser.js";
+
+// Flags de latexmk que seleccionan el motor y el modo de generación de PDF:
+// "-pdf" usa pdflatex, "-pdfxe"/"-pdflua" generan el PDF directamente con
+// xelatex/lualatex (necesarios para plantillas con fontspec/unicode).
+const ENGINE_FLAGS: Record<CompileEngine, string> = {
+  pdflatex: "-pdf",
+  xelatex: "-pdfxe",
+  lualatex: "-pdflua"
+};
+
+interface ProcessResult {
+  output: string;
+  exitCode: number | null;
+  timedOut: boolean;
+}
+
+function runWithTimeout(command: string, args: string[], cwd: string, timeoutMs: number): Promise<ProcessResult> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, env: { ...process.env, HOME: cwd } });
+    let output = "";
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => (output += chunk.toString()));
+    child.stderr.on("data", (chunk) => (output += chunk.toString()));
+
+    child.on("close", (exitCode) => {
+      clearTimeout(timer);
+      resolve({ output, exitCode, timedOut });
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      output += `\n[compiler] no se pudo ejecutar "${command}": ${err.message}`;
+      resolve({ output, exitCode: null, timedOut: false });
+    });
+  });
+}
+
+/**
+ * Ejecuta latexmk sobre un workspace ya materializado por apps/api. Nunca
+ * lanza — cualquier fallo de compilación se refleja en el resultado, no como
+ * excepción, para que el job de BullMQ se marque "completed" (con
+ * success:false) y no reintente indefinidamente un LaTeX roto.
+ */
+export async function runLatexCompile(data: CompileJobData): Promise<CompileJobResult> {
+  const outDir = join(data.workspacePath, "out");
+  await mkdir(outDir, { recursive: true });
+
+  const args = [
+    ENGINE_FLAGS[data.engine],
+    "-interaction=nonstopmode",
+    "-halt-on-error",
+    "-file-line-error",
+    "-synctex=1", // genera <jobname>.synctex.gz, usado para sincronizar código↔PDF (ver synctex.ts)
+    `-output-directory=${outDir}`,
+    data.mainFilePath
+  ];
+
+  const { output, exitCode, timedOut } = await runWithTimeout(
+    "latexmk",
+    args,
+    data.workspacePath,
+    env.COMPILE_TIMEOUT_SECONDS * 1000
+  );
+
+  const log = parseLatexLog(output);
+  if (timedOut) {
+    log.push({
+      severity: "error",
+      message: `Compilación cancelada: excedió el límite de ${env.COMPILE_TIMEOUT_SECONDS}s`,
+      file: null,
+      line: null
+    });
+  }
+
+  const pdfName = basename(data.mainFilePath).replace(/\.tex$/i, ".pdf");
+  const pdfExists = existsSync(join(outDir, pdfName));
+
+  return {
+    success: exitCode === 0 && pdfExists,
+    timedOut,
+    log,
+    pdfRelativePath: pdfExists ? `out/${pdfName}` : undefined
+  };
+}

@@ -1,0 +1,29 @@
+# Override de desarrollo: monta el código fuente y arranca en modo watch en
+# vez de usar el build de producción. Uso:
+#   docker compose -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.dev.yml --env-file .env up
+services:
+  api:
+    command: ["pnpm", "--filter", "@localtex/api", "dev"]
+    volumes:
+      - ../../:/repo
+      - /repo/node_modules
+    environment:
+      NODE_ENV: development
+
+  collab:
+    command: ["pnpm", "--filter", "@localtex/collab", "dev"]
+    volumes:
+      - ../../:/repo
+      - /repo/node_modules
+    environment:
+      NODE_ENV: development
+
+  web:
+    build:
+      target: build
+    command: ["pnpm", "--filter", "@localtex/web", "dev", "--host"]
+    ports:
+      - "${WEB_PORT:-6001}:6001"
+    volumes:
+      - ../../:/repo
+      - /repo/node_modules

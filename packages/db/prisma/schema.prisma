@@ -1,0 +1,351 @@
+// Esquema de base de datos de LocalTex.
+// Generado y consumido por @localtex/db; usado por apps/api (todas las tablas)
+// y apps/collab (solo YjsDocument, para persistir el estado colaborativo).
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" cubre el host de desarrollo (Linux con glibc); las imágenes de
+  // api/collab son node:20-alpine (musl) y necesitan su propio motor.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectRole {
+  owner
+  editor
+  viewer
+}
+
+enum MemberStatus {
+  active
+  invited
+}
+
+enum FileType {
+  tex
+  bib
+  image
+  pdf
+  other
+}
+
+enum VersionKind {
+  auto
+  manual
+}
+
+enum CompileJobStatus {
+  queued
+  running
+  success
+  error
+  timeout
+}
+
+enum TemplateCategory {
+  article
+  thesis
+  cv
+  presentation
+  letter
+  other
+}
+
+enum CompileEngine {
+  pdflatex
+  xelatex
+  lualatex
+}
+
+enum TrackedChangeKind {
+  insert
+  delete
+  replace // texto original tachado seguido del texto nuevo; anchorSplit marca dónde acaba el original
+}
+
+enum TrackedChangeStatus {
+  pending
+  accepted
+  rejected
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  /// Null para cuentas creadas solo vía Keycloak (no pueden usar el login por contraseña).
+  passwordHash String?
+  /// Claim `sub` del usuario en Keycloak, una vez vinculado.
+  keycloakSub  String?  @unique
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedProjects    Project[]        @relation("ProjectOwner")
+  memberships      ProjectMember[]
+  comments         Comment[]
+  commentReplies   CommentReply[]
+  versionsCreated  Version[]
+  refreshSessions  RefreshSession[]
+  compileJobsRun   CompileJob[]
+  trackedChanges         TrackedChange[] @relation("TrackedChangeAuthor")
+  trackedChangesResolved TrackedChange[] @relation("TrackedChangeResolvedBy")
+  projectViewStates      ProjectViewState[]
+
+  @@map("users")
+}
+
+/// Sesiones de refresh token (permite revocar/rotar sin invalidar todos los dispositivos).
+model RefreshSession {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String   @unique
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  @@index([userId])
+  @@map("refresh_sessions")
+}
+
+model Project {
+  id            String        @id @default(uuid())
+  name          String
+  ownerId       String
+  owner         User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  // Motor de compilación, configurable por el owner en los ajustes del
+  // proyecto (algunas plantillas con fontspec/unicode necesitan xelatex o
+  // lualatex en vez del pdflatex por defecto).
+  compileEngine CompileEngine @default(pdflatex)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  members        ProjectMember[]
+  files          ProjectFile[]
+  comments       Comment[]
+  versions       Version[]
+  compileJobs    CompileJob[]
+  invitations    Invitation[]
+  trackedChanges TrackedChange[]
+  viewStates     ProjectViewState[]
+
+  @@index([ownerId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId String
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      ProjectRole
+  status    MemberStatus @default(active)
+  createdAt DateTime     @default(now())
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+/// Estado de la vista del editor de UN usuario en UN proyecto (dónde se quedó:
+/// pestañas, página del PDF, línea del editor, y ajustes de ventana como ajuste
+/// de línea o scroll sincronizado). `state` es JSON validado con
+/// projectViewStateSchema (packages/shared-types/src/view-state.ts).
+model ProjectViewState {
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  state     Json
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_view_states")
+}
+
+/// Enlace/invitación por email a un proyecto. Si `email` es null, es un enlace
+/// compartible genérico (cualquiera con el token puede unirse con el rol indicado).
+model Invitation {
+  id        String      @id @default(uuid())
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  token     String      @unique
+  role      ProjectRole
+  email     String?
+  createdAt DateTime    @default(now())
+  expiresAt DateTime
+  acceptedAt DateTime?
+
+  @@index([projectId])
+  @@map("invitations")
+}
+
+model ProjectFile {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  path        String
+  type        FileType
+  isMainFile  Boolean  @default(false)
+  storageKey  String   // clave/ruta en el StorageAdapter (binarios: imágenes, pdf, etc.)
+  sizeBytes   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  comments       Comment[]
+  versions       Version[]
+  yjsDoc         YjsDocument?
+  trackedChanges TrackedChange[]
+
+  @@unique([projectId, path])
+  @@index([projectId])
+  @@map("project_files")
+}
+
+/// Estado binario del documento Yjs colaborativo de un fichero de texto (.tex/.bib).
+/// Persistido (debounced) por el hook onStoreDocument de Hocuspocus en apps/collab.
+model YjsDocument {
+  id        String      @id @default(uuid())
+  fileId    String      @unique
+  file      ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  docName   String      @unique // "${projectId}:${fileId}"
+  state     Bytes
+  updatedAt DateTime    @updatedAt
+
+  @@map("yjs_documents")
+}
+
+model Comment {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileId     String
+  file       ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  anchorFrom String   // relative position de Yjs codificada (base64)
+  anchorTo   String
+  content    String
+  resolved   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  replies CommentReply[]
+
+  @@index([fileId])
+  @@index([projectId])
+  @@map("comments")
+}
+
+model CommentReply {
+  id        String   @id @default(uuid())
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([commentId])
+  @@map("comment_replies")
+}
+
+// Cambio sugerido por "modo revisión" (equivalente a Track Changes de
+// Word/Overleaf). Igual que Comment, ancla su posición con relative
+// positions de Yjs (anchorFrom/anchorTo) en vez de offsets fijos — así sigue
+// resolviéndose correctamente aunque otros colaboradores editen el resto del
+// documento mientras el cambio sigue pendiente.
+//
+// NUNCA se resuelve (aceptar/rechazar) tocando directamente el Y.Doc
+// persistido desde apps/api — eso podría perderse si otro colaborador tiene
+// el fichero abierto en vivo (su Y.Doc en memoria ganaría al siguiente
+// autoguardado de Hocuspocus). La resolución real (borrar el texto aceptado
+// de un "delete" o el texto rechazado de un "insert") la hace el propio
+// cliente que pulsa Aceptar/Rechazar, a través de su conexión Yjs en vivo
+// (ver CollaborativeEditor.deleteYjsRange) — esta tabla solo guarda el
+// estado final (accepted/rejected) a efectos de listado/auditoría.
+model TrackedChange {
+  id           String              @id @default(uuid())
+  projectId    String
+  project      Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileId       String
+  file         ProjectFile         @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User                @relation("TrackedChangeAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  kind         TrackedChangeKind
+  anchorFrom   String              // relative position de Yjs codificada (base64)
+  anchorTo     String
+  anchorSplit  String?             // solo "replace": relative position donde acaba el texto original y empieza el nuevo
+  status       TrackedChangeStatus @default(pending)
+  resolvedById String?
+  resolvedBy   User?               @relation("TrackedChangeResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt   DateTime?
+  createdAt    DateTime            @default(now())
+
+  @@index([fileId])
+  @@index([projectId])
+  @@map("tracked_changes")
+}
+
+/// Snapshot de contenido de un fichero en un momento dado (historial no destructivo).
+/// `auto`: generado periódicamente. `manual`: guardado explícito con nombre por el usuario.
+model Version {
+  id             String      @id @default(uuid())
+  projectId      String
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileId         String
+  file           ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  label          String?
+  kind           VersionKind
+  storageKey     String      // ubicación del snapshot de texto plano en el StorageAdapter
+  createdById    String?
+  createdBy      User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now())
+
+  @@index([fileId, createdAt])
+  @@index([projectId])
+  @@map("versions")
+}
+
+model Template {
+  id           String           @id @default(uuid())
+  name         String
+  description  String
+  category     TemplateCategory
+  storageKey   String           // carpeta base de la plantilla en el StorageAdapter
+  thumbnailUrl String?
+  createdAt    DateTime         @default(now())
+
+  @@map("templates")
+}
+
+model CompileJob {
+  id           String            @id @default(uuid())
+  projectId    String
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       CompileJobStatus  @default(queued)
+  logJson      Json?
+  pdfStorageKey String?
+  // Workspace efímero (ver apps/api/src/modules/compile/workspace.ts) que, a
+  // diferencia de antes, ya NO se borra automáticamente al terminar un compile
+  // con éxito — se mantiene vivo para poder resolver consultas SyncTeX
+  // (sincronización código↔PDF) contra él más tarde. Se limpia cuando el
+  // proyecto lanza su SIGUIENTE compilación (ver routes.ts). pdfRelativePath
+  // es la ruta del PDF dentro de ese workspace (p.ej. "out/main.pdf"),
+  // necesaria para invocar `synctex` contra el .synctex.gz correspondiente.
+  workspacePath    String?
+  pdfRelativePath  String?
+  requestedById String?
+  requestedBy   User?            @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([projectId, createdAt])
+  @@map("compile_jobs")
+}

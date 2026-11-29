@@ -1,0 +1,12 @@
+{
+  "name": "Tesis / TFG",
+  "description": "Estructura de tesis con portada, tabla de contenidos y capítulos separados en ficheros.",
+  "category": "thesis",
+  "mainFile": "main.tex",
+  "files": [
+    { "path": "main.tex", "type": "tex" },
+    { "path": "capitulos/introduccion.tex", "type": "tex" },
+    { "path": "capitulos/estado-del-arte.tex", "type": "tex" },
+    { "path": "capitulos/conclusiones.tex", "type": "tex" }
+  ]
+}

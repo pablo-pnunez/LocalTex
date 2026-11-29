@@ -1,0 +1,126 @@
+name: localtex
+
+# Dos redes:
+# - app-network: api, collab, web, postgres y redis (comunicación normal).
+# - compiler-network (internal, sin salida a Internet): solo redis y compiler.
+#   El compiler NUNCA está en app-network, así que no puede alcanzar Postgres
+#   ni ningún otro servicio salvo Redis (para consumir la cola de jobs).
+networks:
+  app-network:
+    driver: bridge
+  compiler-network:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:
+  project-files: # ficheros "committeados" de los proyectos (fuente de verdad)
+  compile-workspaces: # workspaces efímeros por job de compilación, compartidos api<->compiler
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Solo accesible desde el propio host (no expuesto a la red), para poder
+    # correr `prisma migrate`/Prisma Studio/psql desde fuera de los contenedores.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - app-network
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - app-network
+      - compiler-network
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      API_PORT: 4000
+    ports:
+      - "${API_PORT:-4000}:4000"
+    volumes:
+      - project-files:${STORAGE_PATH:-/data/project-files}
+      - compile-workspaces:/workspaces
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  collab:
+    build:
+      context: ../..
+      dockerfile: infra/docker/collab.Dockerfile
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      COLLAB_PORT: 4001
+    ports:
+      - "${COLLAB_PORT:-4001}:4001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  compiler:
+    build:
+      context: ../..
+      dockerfile: infra/docker/compiler.Dockerfile
+    restart: unless-stopped
+    env_file: ../../.env
+    # Aislamiento: sin puertos publicados, sin red hacia Postgres/Internet,
+    # filesystem de solo lectura salvo /tmp (tmpfs) y el workspace compartido.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    mem_limit: 1g
+    cpus: 1.0
+    volumes:
+      - compile-workspaces:/workspaces
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - compiler-network
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+        VITE_COLLAB_URL: ${VITE_COLLAB_URL:-ws://localhost:4001}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-5173}:80"
+    depends_on:
+      - api
+      - collab
+    networks:
+      - app-network

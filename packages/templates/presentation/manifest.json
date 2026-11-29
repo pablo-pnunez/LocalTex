@@ -1,0 +1,7 @@
+{
+  "name": "Presentación (Beamer)",
+  "description": "Presentación de diapositivas con Beamer: portada, índice y estructura de secciones.",
+  "category": "presentation",
+  "mainFile": "main.tex",
+  "files": [{ "path": "main.tex", "type": "tex" }]
+}

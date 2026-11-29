@@ -1,0 +1,184 @@
+import { randomBytes } from "node:crypto";
+import { prisma } from "@localtex/db";
+import type {
+  CompileEngine,
+  CreateProjectRequest,
+  Invitation,
+  Project,
+  ProjectMember,
+  ProjectRole,
+  UpdateProjectRequest
+} from "@localtex/shared-types";
+import { AppError } from "../../errors.js";
+import { instantiateTemplate } from "../templates/service.js";
+
+export class ProjectError extends AppError {
+  constructor(message: string, statusCode: 400 | 404 | 409 = 400) {
+    super(message, statusCode);
+  }
+}
+
+function toProject(p: {
+  id: string;
+  name: string;
+  ownerId: string;
+  compileEngine: CompileEngine;
+  createdAt: Date;
+  updatedAt: Date;
+}): Project {
+  return {
+    id: p.id,
+    name: p.name,
+    ownerId: p.ownerId,
+    compileEngine: p.compileEngine,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString()
+  };
+}
+
+export async function listProjectsForUser(userId: string): Promise<Project[]> {
+  const memberships = await prisma.projectMember.findMany({
+    where: { userId, status: "active" },
+    include: { project: true },
+    orderBy: { project: { updatedAt: "desc" } }
+  });
+  return memberships.map((m) => toProject(m.project));
+}
+
+export async function createProject(userId: string, input: CreateProjectRequest): Promise<Project> {
+  if (input.templateId) {
+    const template = await prisma.template.findUnique({ where: { id: input.templateId } });
+    if (!template) throw new ProjectError("Plantilla no encontrada", 404);
+  }
+
+  const project = await prisma.project.create({
+    data: {
+      name: input.name,
+      ownerId: userId,
+      members: {
+        create: { userId, role: "owner", status: "active" }
+      }
+    }
+  });
+
+  if (input.templateId) await instantiateTemplate(project.id, input.templateId);
+
+  return toProject(project);
+}
+
+export async function getProject(projectId: string): Promise<Project> {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new ProjectError("Proyecto no encontrado", 404);
+  return toProject(project);
+}
+
+export async function updateProject(projectId: string, input: UpdateProjectRequest): Promise<Project> {
+  const project = await prisma.project.update({
+    where: { id: projectId },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.compileEngine !== undefined ? { compileEngine: input.compileEngine } : {})
+    }
+  });
+  return toProject(project);
+}
+
+export async function deleteProject(projectId: string): Promise<void> {
+  await prisma.project.delete({ where: { id: projectId } });
+}
+
+export async function listMembers(projectId: string): Promise<ProjectMember[]> {
+  const members = await prisma.projectMember.findMany({
+    where: { projectId },
+    include: { user: true }
+  });
+  return members.map((m) => ({
+    projectId: m.projectId,
+    userId: m.userId,
+    email: m.user.email,
+    name: m.user.name,
+    role: m.role,
+    status: m.status
+  }));
+}
+
+export async function updateMemberRole(projectId: string, userId: string, role: ProjectRole): Promise<void> {
+  if (role === "owner") throw new ProjectError("No se puede transferir la propiedad por esta vía");
+  await prisma.projectMember.update({
+    where: { projectId_userId: { projectId, userId } },
+    data: { role }
+  });
+}
+
+export async function removeMember(projectId: string, userId: string): Promise<void> {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (project?.ownerId === userId) throw new ProjectError("El owner no puede ser eliminado del proyecto", 409);
+  await prisma.projectMember.delete({ where: { projectId_userId: { projectId, userId } } });
+}
+
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
+
+function toInvitation(i: {
+  id: string;
+  projectId: string;
+  token: string;
+  role: ProjectRole;
+  email: string | null;
+  expiresAt: Date;
+}): Invitation {
+  return {
+    id: i.id,
+    projectId: i.projectId,
+    token: i.token,
+    // createInvitation nunca permite crear una invitación con role "owner"
+    // (ver su firma más abajo); Prisma solo no puede expresar esa restricción.
+    role: i.role as Exclude<ProjectRole, "owner">,
+    email: i.email,
+    expiresAt: i.expiresAt.toISOString()
+  };
+}
+
+export async function createInvitation(
+  projectId: string,
+  input: { email?: string; role: Exclude<ProjectRole, "owner"> }
+): Promise<Invitation> {
+  const invitation = await prisma.invitation.create({
+    data: {
+      projectId,
+      token: randomBytes(24).toString("base64url"),
+      role: input.role,
+      email: input.email ?? null,
+      expiresAt: new Date(Date.now() + INVITATION_TTL_MS)
+    }
+  });
+  return toInvitation(invitation);
+}
+
+export async function acceptInvitation(token: string, userId: string): Promise<Project> {
+  const invitation = await prisma.invitation.findUnique({ where: { token } });
+  if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
+    throw new ProjectError("Invitación inválida o expirada", 404);
+  }
+
+  const existingMembership = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId: invitation.projectId, userId } }
+  });
+
+  await prisma.$transaction([
+    prisma.invitation.update({ where: { token }, data: { acceptedAt: new Date() } }),
+    // Si ya eres miembro (p.ej. el propio owner usa su enlace, o un editor
+    // reutiliza una invitación de viewer), la invitación NUNCA degrada tu
+    // rol actual — solo se aplica el rol de la invitación al unirte por
+    // primera vez.
+    existingMembership
+      ? prisma.projectMember.update({
+          where: { projectId_userId: { projectId: invitation.projectId, userId } },
+          data: { status: "active" }
+        })
+      : prisma.projectMember.create({
+          data: { projectId: invitation.projectId, userId, role: invitation.role, status: "active" }
+        })
+  ]);
+
+  return getProject(invitation.projectId);
+}

@@ -1,0 +1,1186 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { filesApi, foldersApi, projectsApi, compileApi, commentsApi, trackedChangesApi, viewStateApi, subscribeToCompileStatus } from "@localtex/api-client";
+import { canEdit, type CompileJob, type CompileLogEntry, type ProjectFile, type ProjectViewState } from "@localtex/shared-types";
+import { CollaborativeEditor, type AwarenessUser, type CollaborativeEditorHandle, type SyncStatus } from "../components/CollaborativeEditor.js";
+import { EditorToolbar } from "../components/EditorToolbar.js";
+import { EditorStatusBar } from "../components/EditorStatusBar.js";
+import { FileTreeView, type DeleteTarget, type RenameTarget, type UnwrapTarget } from "../components/FileTreeView.js";
+import { EditorTabs } from "../components/EditorTabs.js";
+import { FileViewer } from "../components/FileViewer.js";
+import { ToastStack, type ToastMessage } from "../components/Toast.js";
+import { ResizeHandle } from "../components/ResizeHandle.js";
+import { OnlineUsers } from "../components/OnlineUsers.js";
+import { flushCollabDocs } from "../lib/collab-flush.js";
+import { OutlinePanel } from "../components/OutlinePanel.js";
+import { PdfPreview, type PdfPreviewHandle } from "../components/PdfPreview.js";
+import { CompileLogPanel } from "../components/CompileLogPanel.js";
+import { CommentsPanel } from "../components/CommentsPanel.js";
+import { TrackedChangesPanel } from "../components/TrackedChangesPanel.js";
+import { VersionsPanel, versionLabel } from "../components/VersionsPanel.js";
+import { VersionDiffView } from "../components/VersionDiffView.js";
+import { ProjectSettingsModal } from "../components/ProjectSettingsModal.js";
+import { WordCountModal } from "../components/WordCountModal.js";
+import { PromptDialog } from "../components/PromptDialog.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { IconRail, type RailPanel } from "../components/IconRail.js";
+import { AddIcon, NewFolderIcon, MoreIcon, ArrowLeftIcon, TerminalIcon, ListIcon, DownloadArrowIcon } from "../components/icons.js";
+import { FOLDER_MARKER_FILENAME } from "../lib/file-tree.js";
+import { useAuthStore } from "../state/auth-store.js";
+
+function parentPathOf(path: string): string {
+  const idx = path.lastIndexOf("/");
+  return idx === -1 ? "" : path.slice(0, idx);
+}
+
+const SYNC_LABEL: Record<SyncStatus, string> = {
+  connecting: "Conectando...",
+  connected: "Sincronizado",
+  disconnected: "Desconectado"
+};
+
+const MIN_SIDE_PANEL = 200;
+const MAX_SIDE_PANEL = 480;
+const MIN_EDITOR_WIDTH = 320;
+const MAX_EDITOR_WIDTH = 1400;
+// latexmk informa rutas relativas al proyecto (a veces con "./"): se normaliza
+// y se admite que una ruta sea sufijo de la otra.
+function logPathMatches(logPath: string, filePath: string): boolean {
+  const norm = (p: string) => p.replace(/^(\.\/)+/, "");
+  const f = norm(logPath);
+  const current = norm(filePath);
+  return f === current || current.endsWith(`/${f}`) || f.endsWith(`/${current}`);
+}
+
+const MIN_PREVIEW_WIDTH = 200; // debe coincidir con `.preview-column { min-width }` en styles.css
+const RAIL_WIDTH = 48;
+const HANDLE_WIDTH = 5;
+
+// clamp() acepta max < min (viewport muy estrecho) y no rompe: en ese caso
+// fija el valor al mínimo, que es lo mejor que se puede hacer sin invertir
+// el layout.
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(min, max), Math.max(min, value));
+}
+
+/**
+ * Una pestaña del editor central es o bien un fichero (Yjs/CollaborativeEditor
+ * o FileViewer según su tipo) o bien la comparación entre dos versiones del
+ * historial (ver VersionDiffView). `id` identifica la pestaña de forma única
+ * — para "file" coincide con el id del fichero; para "diff", combina los ids
+ * de las dos versiones comparadas, así reabrir la misma comparación reutiliza
+ * la pestaña ya abierta en vez de duplicarla.
+ */
+type EditorTab =
+  | { id: string; kind: "file"; fileId: string }
+  | { id: string; kind: "diff"; fileId: string; fromVersionId: string; toVersionId: string; fromLabel: string; toLabel: string };
+
+let toastIdCounter = 0;
+function nextToastId(): string {
+  toastIdCounter += 1;
+  return `toast-${toastIdCounter}`;
+}
+
+/**
+ * Carga el estado de vista guardado de este usuario en este proyecto (pestañas,
+ * página del PDF, ajustes de ventana...) ANTES de montar el editor, para que
+ * arranque directamente donde se quedó en vez de saltar tras renderizar.
+ * Si la petición falla se abre con los valores por defecto.
+ */
+export function ProjectEditorPage() {
+  const { id: projectId } = useParams<{ id: string }>();
+  if (!projectId) return null;
+  return <ProjectEditorLoader key={projectId} projectId={projectId} />;
+}
+
+function ProjectEditorLoader({ projectId }: { projectId: string }) {
+  const [initialView, setInitialView] = useState<ProjectViewState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    viewStateApi
+      .get(projectId)
+      .catch((): ProjectViewState => ({}))
+      .then((state) => {
+        if (!cancelled) setInitialView(state);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+  if (!initialView) return <div className="page-loading">Cargando...</div>;
+  return <ProjectEditor projectId={projectId} initialView={initialView} />;
+}
+
+function ProjectEditor({ projectId, initialView }: { projectId: string; initialView: ProjectViewState }) {
+  const currentUser = useAuthStore((s) => s.user)!;
+  const queryClient = useQueryClient();
+  const editorRef = useRef<CollaborativeEditorHandle>(null);
+  const pdfPreviewRef = useRef<PdfPreviewHandle>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+
+  // Pestañas abiertas en el editor (orden de apertura) y cuál está activa —
+  // persistidas en el servidor por usuario y proyecto (ver view-state) para restaurarlas al volver a entrar.
+  const [tabs, setTabs] = useState<EditorTab[]>(() => initialView.tabs ?? []);
+  const [activeTabId, setActiveTabId] = useState<string | null>(() => initialView.activeTabId ?? null);
+  const tabsInitializedRef = useRef(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const [onlineUsers, setOnlineUsers] = useState<AwarenessUser[]>([]);
+  const [compileJob, setCompileJob] = useState<CompileJob | null>(null);
+  // true desde que se pide una compilación hasta que llega su resultado por el
+  // canal de estado (startCompile.isPending solo cubre el encolado).
+  const [compiling, setCompiling] = useState(false);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  const [activePanel, setActivePanel] = useState<RailPanel>(() => (initialView.activePanel !== undefined ? initialView.activePanel : "files"));
+  const [showSettings, setShowSettings] = useState(false);
+  const [showWordCount, setShowWordCount] = useState(false);
+  const [showNewFileDialog, setShowNewFileDialog] = useState(false);
+  const [showNewFolderDialog, setShowNewFolderDialog] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
+  const [overwriteTarget, setOverwriteTarget] = useState<{ file: File; path: string; overwrite: boolean }[] | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [unwrapTarget, setUnwrapTarget] = useState<UnwrapTarget | null>(null);
+  // Ficheros auxiliares/de sistema (.aux, .log, dotfiles...) ocultos por
+  // defecto en el árbol — botón "⋮" del panel de Ficheros.
+  const [showHiddenFiles, setShowHiddenFiles] = useState(() => initialView.showHiddenFiles ?? false);
+  const [fileTreeMenuOpen, setFileTreeMenuOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [editingProjectName, setEditingProjectName] = useState(false);
+  const [projectNameDraft, setProjectNameDraft] = useState("");
+  const projectNameInputRef = useRef<HTMLInputElement>(null);
+
+  function pushToast(toast: Omit<ToastMessage, "id">) {
+    const id = nextToastId();
+    setToasts((prev) => [...prev, { ...toast, id }]);
+    window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 8000);
+  }
+  function dismissToast(id: string) {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }
+  const [syncScroll, setSyncScroll] = useState(() => initialView.syncScroll ?? false);
+  const [lineWrap, setLineWrap] = useState(() => initialView.lineWrap ?? true);
+  // "Modo revisión": interruptor propio de esta sesión (como en Word/Overleaf,
+  // cada colaborador decide si sus propios cambios se marcan como sugerencias
+  // o se aplican directo) — no afecta a lo que ya han marcado otros.
+  const [trackChangesEnabled, setTrackChangesEnabled] = useState(() => initialView.trackChanges ?? false);
+  // Registro de compilación bajo la vista previa del PDF — botón en la barra
+  // de herramientas del propio PdfPreview (ver más abajo).
+  const [showOutline, setShowOutline] = useState(() => initialView.showOutline ?? false);
+  const [showLog, setShowLog] = useState(() => initialView.showLog ?? true);
+  // Línea pendiente de aplicar tras una sincronización PDF→código que aterriza
+  // en un fichero DISTINTO del abierto: hay que esperar a que el editor de
+  // ese fichero termine de montarse y sincronizar antes de poder desplazarse
+  // (ver el useEffect [syncStatus, pendingScrollLine] más abajo).
+  const [pendingScrollLine, setPendingScrollLine] = useState<number | null>(null);
+  // Borrador de comentario iniciado desde el botón flotante sobre una
+  // selección del editor (ver CollaborativeEditor) — se consume una vez lo
+  // recoge CommentsPanel (ver handleRequestComment).
+  const [pendingCommentDraft, setPendingCommentDraft] = useState<{ from: number; to: number } | null>(null);
+  const autoCompiledRef = useRef(false);
+
+  const [sidePanelWidth, setSidePanelWidth] = useState(() => initialView.sidePanelWidth ?? 260);
+  const [editorWidth, setEditorWidth] = useState(() => initialView.editorWidth ?? 640);
+
+  // Guardado del estado de vista en el servidor (por usuario y proyecto). Los
+  // cambios se acumulan en `pendingViewRef` y se envían de una vez tras un
+  // pequeño retardo; también al desmontar y al ocultar/cerrar la pestaña
+  // (con keepalive para que la petición sobreviva al cierre).
+  const pendingViewRef = useRef<ProjectViewState>({});
+  const viewSaveTimerRef = useRef<number | undefined>(undefined);
+  function flushViewState(keepalive = false) {
+    window.clearTimeout(viewSaveTimerRef.current);
+    const patch = pendingViewRef.current;
+    if (Object.keys(patch).length === 0) return;
+    pendingViewRef.current = {};
+    viewStateApi.update(projectId, patch, { keepalive }).catch(() => {
+      // No se pudo guardar: se reintenta junto con el siguiente cambio, sin pisar valores más nuevos.
+      pendingViewRef.current = { ...patch, ...pendingViewRef.current };
+    });
+  }
+  function queueViewState(patch: ProjectViewState) {
+    Object.assign(pendingViewRef.current, patch);
+    window.clearTimeout(viewSaveTimerRef.current);
+    viewSaveTimerRef.current = window.setTimeout(() => flushViewState(), 1500);
+  }
+  const flushViewStateRef = useRef(flushViewState);
+  flushViewStateRef.current = flushViewState;
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushViewStateRef.current(true);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+      flushViewStateRef.current(true);
+    };
+  }, []);
+
+  useEffect(() => {
+    queueViewState({
+      lineWrap,
+      syncScroll,
+      trackChanges: trackChangesEnabled,
+      showOutline,
+      showLog,
+      showHiddenFiles,
+      activePanel,
+      sidePanelWidth,
+      editorWidth
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- queueViewState solo usa refs
+  }, [lineWrap, syncScroll, trackChangesEnabled, showOutline, showLog, showHiddenFiles, activePanel, sidePanelWidth, editorWidth]);
+
+  // Anchos máximos dinámicos: sin esto, dos columnas de ancho fijo (panel
+  // lateral + editor) más el mínimo de la vista previa pueden sumar más que
+  // el ancho real de la ventana, desbordando el layout — la vista previa se
+  // queda encogida a su mínimo y arrastrar el separador deja de tener efecto
+  // visible. Se recalculan con el ancho real del workspace en cada momento.
+  function getMaxSidePanelWidth(): number {
+    const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width;
+    if (!workspaceWidth) return MAX_SIDE_PANEL;
+    const available = workspaceWidth - RAIL_WIDTH - HANDLE_WIDTH - MIN_EDITOR_WIDTH - HANDLE_WIDTH - MIN_PREVIEW_WIDTH;
+    return clamp(available, MIN_SIDE_PANEL, MAX_SIDE_PANEL);
+  }
+  function getMaxEditorWidth(): number {
+    const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width;
+    if (!workspaceWidth) return MAX_EDITOR_WIDTH;
+    const sideReserved = activePanel ? sidePanelWidth + HANDLE_WIDTH : 0;
+    const available = workspaceWidth - RAIL_WIDTH - sideReserved - HANDLE_WIDTH - MIN_PREVIEW_WIDTH;
+    return clamp(available, MIN_EDITOR_WIDTH, MAX_EDITOR_WIDTH);
+  }
+
+  // Re-clampa ambos anchos cuando cambia el espacio disponible (ventana
+  // redimensionada, panel lateral mostrado/ocultado) — así un ancho guardado
+  // de una sesión con ventana más grande no deja el layout desbordado.
+  useEffect(() => {
+    function reclamp() {
+      setSidePanelWidth((w) => clamp(w, MIN_SIDE_PANEL, getMaxSidePanelWidth()));
+      setEditorWidth((w) => clamp(w, MIN_EDITOR_WIDTH, getMaxEditorWidth()));
+    }
+    reclamp();
+    window.addEventListener("resize", reclamp);
+    return () => window.removeEventListener("resize", reclamp);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- getMax*() leen refs/estado actual, no hace falta listarlas
+  }, [activePanel]);
+
+  const { data: project } = useQuery({ queryKey: ["project", projectId], queryFn: () => projectsApi.get(projectId) });
+  const { data: files } = useQuery({ queryKey: ["files", projectId], queryFn: () => filesApi.list(projectId) });
+  const { data: members } = useQuery({ queryKey: ["members", projectId], queryFn: () => projectsApi.members(projectId) });
+
+  useEffect(() => {
+    if (!project?.name) return;
+    const previousTitle = document.title;
+    document.title = project.name;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [project?.name]);
+
+  const myRole = members?.find((m) => m.userId === currentUser.id)?.role ?? "viewer";
+  const readOnly = !canEdit(myRole);
+  const canRenameProject = myRole === "owner";
+
+  const renameProject = useMutation({
+    mutationFn: (name: string) => projectsApi.update(projectId, { name }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+    }
+  });
+
+  function startEditingProjectName() {
+    if (!canRenameProject || !project) return;
+    setProjectNameDraft(project.name);
+    setEditingProjectName(true);
+  }
+
+  function submitProjectNameEdit() {
+    const trimmed = projectNameDraft.trim();
+    setEditingProjectName(false);
+    if (trimmed && project && trimmed !== project.name) renameProject.mutate(trimmed);
+  }
+
+  // Enfoca y selecciona el texto en cuanto aparece el input, para poder
+  // sobreescribir el nombre completo de inmediato.
+  useEffect(() => {
+    if (!editingProjectName) return;
+    projectNameInputRef.current?.focus();
+    projectNameInputRef.current?.select();
+  }, [editingProjectName]);
+
+  // Ficheros marcadores de carpeta vacía (ver lib/file-tree.ts) no son "ficheros" reales para el resto de la UI.
+  const visibleFiles = useMemo(() => files?.filter((f) => !f.path.endsWith(`/${FOLDER_MARKER_FILENAME}`)) ?? [], [files]);
+
+  // Se ejecuta una sola vez, en cuanto los ficheros terminan de cargar:
+  // valida las pestañas de fichero restauradas del estado guardado contra los
+  // ficheros que realmente existen (pueden haberse borrado desde entonces;
+  // las pestañas de diff no dependen de esto, se validan solas al pedir el
+  // diff) y, si no queda ninguna pestaña abierta, abre el fichero principal
+  // por defecto.
+  useEffect(() => {
+    if (tabsInitializedRef.current || !files) return;
+    tabsInitializedRef.current = true;
+
+    const validTabs = tabs.filter((t) => t.kind === "diff" || visibleFiles.some((f) => f.id === t.fileId));
+    if (validTabs.length > 0) {
+      setTabs(validTabs);
+      setActiveTabId((current) => (current && validTabs.some((t) => t.id === current) ? current : validTabs[0]!.id));
+    } else if (visibleFiles.length > 0) {
+      const initialFileId = visibleFiles.find((f) => f.isMainFile)?.id ?? visibleFiles[0]!.id;
+      setTabs([{ id: initialFileId, kind: "file", fileId: initialFileId }]);
+      setActiveTabId(initialFileId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo debe correr una vez, al cargar files (guardado por tabsInitializedRef)
+  }, [files]);
+
+  useEffect(() => {
+    queueViewState({ tabs, activeTabId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- queueViewState solo usa refs
+  }, [tabs, activeTabId]);
+
+  /** Abre (si no lo estaba ya) y activa un fichero en una pestaña — clic en el árbol, crear fichero, saltos de SyncTeX... */
+  function openFileInTab(fileId: string) {
+    setTabs((prev) => (prev.some((t) => t.id === fileId) ? prev : [...prev, { id: fileId, kind: "file", fileId }]));
+    setActiveTabId(fileId);
+  }
+
+  /** Abre (o reutiliza, si ya estaba abierta) la comparación entre dos versiones como pestaña — ver VersionsPanel. */
+  function openDiffTab(fileId: string, from: { id: string }, to: { id: string }, fromLabel: string, toLabel: string) {
+    const id = `diff:${from.id}:${to.id}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "diff", fileId, fromVersionId: from.id, toVersionId: to.id, fromLabel, toLabel }]
+    );
+    setActiveTabId(id);
+  }
+
+  /** Cierra todas las pestañas que cumplan `predicate`, reasignando la pestaña activa si era una de ellas (la vecina más cercana que sobreviva, o ninguna). */
+  function closeTabsMatching(predicate: (tab: EditorTab) => boolean) {
+    const remaining = tabs.filter((t) => !predicate(t));
+    setTabs(remaining);
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (activeTab && predicate(activeTab)) {
+      const closedIndex = tabs.indexOf(activeTab);
+      setActiveTabId(remaining[Math.min(closedIndex, remaining.length - 1)]?.id ?? null);
+    }
+  }
+
+  const closeTab = (id: string) => closeTabsMatching((t) => t.id === id);
+  const closeOtherTabs = (id: string) => closeTabsMatching((t) => t.id !== id);
+  const closeAllTabs = () => closeTabsMatching(() => true);
+  function closeTabsToRight(id: string) {
+    const toClose = new Set(tabs.slice(tabs.findIndex((t) => t.id === id) + 1).map((t) => t.id));
+    closeTabsMatching((t) => toClose.has(t.id));
+  }
+
+  const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? null, [tabs, activeTabId]);
+  // Id del fichero "de contexto" para los paneles de Comentarios/Historial y
+  // para el editor central — el propio fichero en una pestaña de fichero, o
+  // el fichero comparado en una pestaña de diff (así el panel de Historial
+  // sigue mostrando la línea de tiempo correcta mientras se revisa un diff).
+  const selectedFileId = activeTab?.fileId ?? null;
+  const selectedFile = useMemo(() => visibleFiles.find((f) => f.id === selectedFileId), [visibleFiles, selectedFileId]);
+
+  // Línea superior visible del editor, por fichero. Se restaura al instante en
+  // cuanto el editor del fichero termina de sincronizar su contenido; hasta
+  // entonces no se registra el scroll (empieza en la línea 1 y pisaría la guardada).
+  const editorLinesRef = useRef<Record<string, number>>({ ...initialView.editorLines });
+  const restoredLineFileRef = useRef<string | null>(null);
+  const recordEditorLine = (line: number) => {
+    if (!selectedFileId || restoredLineFileRef.current !== selectedFileId) return;
+    editorLinesRef.current[selectedFileId] = line;
+    queueViewState({ editorLines: editorLinesRef.current });
+  };
+  useEffect(() => {
+    if (syncStatus !== "connected" || !selectedFileId || restoredLineFileRef.current === selectedFileId) return;
+    const line = editorLinesRef.current[selectedFileId];
+    if (line && line > 1) {
+      if (!editorRef.current?.restoreScrollLine(line)) return; // aún sin contenido: se reintenta en el siguiente cambio
+    }
+    restoredLineFileRef.current = selectedFileId;
+  }, [syncStatus, selectedFileId]);
+  // Solo .tex/.bib pasan por el editor colaborativo (Yjs); el resto (imagen,
+  // PDF, otros) se muestran con FileViewer, de solo lectura.
+  const isTextFile = selectedFile?.type === "tex" || selectedFile?.type === "bib";
+  const tabDescriptors = useMemo(
+    () =>
+      tabs.map((t) => {
+        const path = visibleFiles.find((f) => f.id === t.fileId)?.path ?? "…";
+        const name = path.split("/").pop() ?? path;
+        if (t.kind === "diff") return { id: t.id, label: `Diff: ${name}`, title: `${t.fromLabel} → ${t.toLabel}` };
+        return { id: t.id, label: name, title: path };
+      }),
+    [tabs, visibleFiles]
+  );
+
+  // Misma query key que usa CommentsPanel: comparten caché/petición aunque
+  // ese panel no esté montado — se necesitan aquí para marcar en el margen
+  // del editor qué líneas tienen comentarios sin tener que abrir el panel.
+  const { data: fileComments } = useQuery({
+    queryKey: ["comments", projectId, selectedFileId],
+    queryFn: () => commentsApi.list(projectId, selectedFileId!),
+    enabled: !!selectedFileId
+  });
+
+  // Misma query key que usa TrackedChangesPanel — se necesita aquí para
+  // decorar inline (subrayado/tachado) sin tener que abrir el panel de Revisión.
+  const { data: fileTrackedChanges } = useQuery({
+    queryKey: ["tracked-changes", projectId, selectedFileId],
+    queryFn: () => trackedChangesApi.list(projectId, selectedFileId!),
+    enabled: !!selectedFileId
+  });
+
+  const createFile = useMutation({
+    mutationFn: (path: string) => filesApi.create(projectId, { path, type: "tex", content: "" }),
+    onSuccess: (file) => {
+      void queryClient.invalidateQueries({ queryKey: ["files", projectId] });
+      openFileInTab(file.id);
+    }
+  });
+
+  const createFolder = useMutation({
+    mutationFn: (folderPath: string) =>
+      filesApi.create(projectId, { path: `${folderPath.replace(/\/+$/, "")}/${FOLDER_MARKER_FILENAME}`, type: "other", content: "" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["files", projectId] })
+  });
+
+  const uploadFiles = useMutation({
+    mutationFn: async (entries: { file: File; path: string; overwrite: boolean }[]) => {
+      await Promise.all(entries.map(({ file, path, overwrite }) => filesApi.upload(projectId, path, file, overwrite)));
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["files", projectId] })
+  });
+
+  function onNewFileSubmit(path: string) {
+    setShowNewFileDialog(false);
+    createFile.mutate(path);
+  }
+
+  function onNewFolderSubmit(path: string) {
+    setShowNewFolderDialog(false);
+    createFolder.mutate(path);
+  }
+
+  function onUploadFiles(droppedFiles: File[], folderPath?: string) {
+    const existingPaths = new Set((files ?? []).map((f) => f.path));
+    const entries = droppedFiles.map((file) => ({ file, path: folderPath ? `${folderPath}/${file.name}` : file.name }));
+    const fresh = entries.filter((e) => !existingPaths.has(e.path)).map((e) => ({ ...e, overwrite: false }));
+    const conflicts = entries.filter((e) => existingPaths.has(e.path)).map((e) => ({ ...e, overwrite: true }));
+    if (fresh.length > 0) uploadFiles.mutate(fresh);
+    if (conflicts.length > 0) setOverwriteTarget(conflicts);
+  }
+
+  function onOverwriteConfirm() {
+    if (overwriteTarget) uploadFiles.mutate(overwriteTarget);
+    setOverwriteTarget(null);
+  }
+
+  const invalidateFiles = () => queryClient.invalidateQueries({ queryKey: ["files", projectId] });
+
+  const renameFile = useMutation({
+    mutationFn: ({ fileId, path }: { fileId: string; path: string }) => filesApi.update(projectId, fileId, { path }),
+    onSuccess: invalidateFiles
+  });
+
+  const renameFolderMutation = useMutation({
+    mutationFn: ({ path, newPath }: { path: string; newPath: string }) => foldersApi.rename(projectId, path, newPath),
+    onSuccess: invalidateFiles
+  });
+
+  const setMainFile = useMutation({
+    mutationFn: (fileId: string) => filesApi.update(projectId, fileId, { isMainFile: true }),
+    onSuccess: invalidateFiles
+  });
+
+  const unwrapFolderMutation = useMutation({
+    mutationFn: (path: string) => foldersApi.unwrap(projectId, path),
+    onSuccess: invalidateFiles,
+    onError: (err) => pushToast({ kind: "error", message: err instanceof Error ? err.message : "No se pudo extraer la carpeta." })
+  });
+
+  const deleteFile = useMutation({
+    mutationFn: (fileId: string) => filesApi.remove(projectId, fileId),
+    onSuccess: (_data, fileId) => {
+      // También cierra los diffs abiertos de este fichero: sus versiones se
+      // borran en cascada junto con él (ver schema.prisma), así que dejarían
+      // de poder calcularse.
+      closeTabsMatching((t) => t.fileId === fileId);
+      void invalidateFiles();
+    }
+  });
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: (path: string) => foldersApi.remove(projectId, path),
+    onSuccess: (_data, path) => {
+      closeTabsMatching((t) => {
+        const f = visibleFiles.find((vf) => vf.id === t.fileId);
+        return !!f && (f.path === path || f.path.startsWith(`${path}/`));
+      });
+      void invalidateFiles();
+    }
+  });
+
+  function onRenameSubmit(newName: string) {
+    if (!renameTarget) return;
+    const parent = parentPathOf(renameTarget.path);
+    const newPath = parent ? `${parent}/${newName}` : newName;
+    if (renameTarget.kind === "file") {
+      renameFile.mutate({ fileId: renameTarget.fileId!, path: newPath });
+    } else {
+      renameFolderMutation.mutate({ path: renameTarget.path, newPath });
+    }
+    setRenameTarget(null);
+  }
+
+  function onDeleteConfirm() {
+    if (!deleteTarget) return;
+    if (deleteTarget.kind === "file") {
+      deleteFile.mutate(deleteTarget.fileId!);
+    } else {
+      deleteFolderMutation.mutate(deleteTarget.path);
+    }
+    setDeleteTarget(null);
+  }
+
+  function onUnwrapConfirm() {
+    if (!unwrapTarget) return;
+    unwrapFolderMutation.mutate(unwrapTarget.path);
+    setUnwrapTarget(null);
+  }
+
+  const startCompile = useMutation({
+    mutationFn: async () => {
+      // Fuerza el guardado de lo tecleado: el compilador lee el Y.Doc
+      // persistido, que el servidor de colaboración escribe con retraso.
+      await flushCollabDocs();
+      return compileApi.start(projectId);
+    },
+    onMutate: () => setCompiling(true),
+    onError: () => setCompiling(false),
+    onSuccess: () => {
+      // No se vacía el PDF: se conserva el anterior (y su posición de scroll)
+      // hasta que llegue el nuevo.
+      setCompileJob(null);
+    }
+  });
+
+  // Suscripción al canal de estado de compilación mientras la página está montada.
+  useEffect(() => {
+    const unsubscribe = subscribeToCompileStatus(projectId, (event) => {
+      if (event.type === "compile:queued" || event.type === "compile:started") setCompiling(true);
+      if (event.type === "compile:success" || event.type === "compile:error") setCompiling(false);
+      if (event.type === "compile:success" || event.type === "compile:error") {
+        setCompileJob(event.job);
+        if (event.type === "compile:success") {
+          void compileApi.pdfBlob(projectId, event.jobId).then(setPdfBlob);
+        } else {
+          // Notificación clara e inmediata de que la compilación ha fallado
+          // — el registro (bajo el PDF) queda ahí para quien lo abra, pero no
+          // todo el mundo se fija en la insignia del botón de consola.
+          const errorCount = event.job.log.filter((e) => e.severity === "error").length;
+          pushToast({
+            kind: "error",
+            message: errorCount > 0 ? `La compilación ha fallado: ${errorCount} error${errorCount === 1 ? "" : "es"}.` : "La compilación ha fallado.",
+            actionLabel: "Ver registro",
+            onAction: () => setShowLog(true)
+          });
+        }
+      }
+    });
+    return unsubscribe;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pushToast/setShowLog son estables, no hace falta listarlos
+  }, [projectId]);
+
+  // Red de seguridad: si se pierde el evento final (p.ej. corte del websocket)
+  // el indicador no se queda girando para siempre.
+  useEffect(() => {
+    if (!compiling) return;
+    const t = window.setTimeout(() => setCompiling(false), 180_000);
+    return () => window.clearTimeout(t);
+  }, [compiling]);
+
+  // Errores de la última compilación que caen en el fichero abierto. latexmk
+  // informa rutas relativas al proyecto (a veces con "./"), así que se compara
+  // normalizando y admitiendo que una ruta sea sufijo de la otra.
+  const errorLines = useMemo(() => {
+    if (!compileJob || !selectedFile) return undefined;
+    return compileJob.log
+      .filter((e) => e.severity === "error" && e.file && e.line && logPathMatches(e.file, selectedFile.path))
+      .map((e) => ({ line: e.line!, message: e.message }));
+  }, [compileJob, selectedFile]);
+
+  const mainFile = useMemo(() => visibleFiles.find((f) => f.isMainFile), [visibleFiles]);
+
+  // Compila automáticamente en cuanto se entra al proyecto (una sola vez por
+  // visita) para que la vista previa no empiece en blanco — solo si se puede
+  // editar: compilar requiere rol de editor en el backend (los viewers verán
+  // el PDF de la última compilación que haga otra persona).
+  useEffect(() => {
+    if (autoCompiledRef.current || !mainFile || readOnly) return;
+    autoCompiledRef.current = true;
+    startCompile.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- startCompile.mutate es estable entre renders; el guard autoCompiledRef evita relanzarlo
+  }, [mainFile, readOnly]);
+
+  // Ctrl/Cmd+S recompila en vez de disparar el "Guardar página" nativo del
+  // navegador (los cambios ya se guardan solos vía Yjs). Captura en fase de
+  // captura a nivel de documento para ganarle al navegador y a cualquier
+  // atajo interno de CodeMirror. Usamos refs porque un listener registrado
+  // una sola vez no debe reconstruirse en cada render.
+  const startCompileRef = useRef(startCompile);
+  startCompileRef.current = startCompile;
+  const canCompileRef = useRef(false);
+  canCompileRef.current = Boolean(mainFile) && !readOnly;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const compile = startCompileRef.current;
+      if (!canCompileRef.current || compile.isPending) return;
+      compile.mutate();
+    }
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, []);
+
+  // Sincronización código→PDF: Ctrl/Cmd + doble clic en el editor.
+  // (const/arrow, no `function`: así conservan el estrechamiento de tipo de
+  // `projectId` a `string` hecho por el `if (!projectId) return null;` de
+  // arriba — con una función declarada TS lo trata como potencialmente
+  // invocable antes de esa comprobación y lo pierde.)
+  const handleForwardSync = async (filePath: string, line: number, column: number) => {
+    if (!compileJob || compileJob.status !== "success") return;
+    const result = await compileApi.synctexForward(projectId, compileJob.id, { file: filePath, line, column });
+    if (result.found) pdfPreviewRef.current?.scrollToPosition(result.page, result.y);
+  };
+
+  // Sincronización PDF→código: Ctrl/Cmd + doble clic en una página del PDF.
+  // El resultado trae la ruta del fichero (no el id) — se resuelve contra los
+  // ficheros ya cargados del proyecto.
+  const handleBackwardSync = async (page: number, x: number, y: number) => {
+    if (!compileJob || compileJob.status !== "success") return;
+    const result = await compileApi.synctexBackward(projectId, compileJob.id, { page, x, y });
+    if (!result.found) return;
+
+    const normalized = result.file.replace(/^\.\//, "");
+    const targetFile = visibleFiles.find((f) => f.path === normalized);
+    if (!targetFile) return;
+
+    if (targetFile.id === selectedFileId) {
+      editorRef.current?.scrollToLine(result.line);
+    } else {
+      setPendingScrollLine(result.line);
+      openFileInTab(targetFile.id);
+    }
+  };
+
+  // Clic en una entrada del registro de compilación: abre el fichero y salta a
+  // la línea del error (mismo mecanismo diferido que PDF→código).
+  const handleLogEntryClick = (entry: CompileLogEntry) => {
+    if (!entry.file || !entry.line) return;
+    const target = visibleFiles.find((f) => logPathMatches(entry.file!, f.path));
+    if (!target) return;
+    if (target.id === selectedFileId && activeTab?.kind === "file") {
+      editorRef.current?.scrollToLine(entry.line);
+    } else {
+      setPendingScrollLine(entry.line);
+      openFileInTab(target.id);
+    }
+  };
+
+  // Scroll sincronizado código ↔ PDF (opcional, ver "Scroll sincronizado" en la
+  // barra bajo el editor). Cada lado traduce su posición con SyncTeX y mueve
+  // al otro con desplazamiento suave (lib/smooth-scroll.ts). Mover un lado por código dispara también su propio
+  // evento de scroll: se ignora durante una ventana corta (`ignore*Until`) para
+  // no entrar en bucle. `seq` descarta respuestas de SyncTeX que llegan tarde.
+  // Cada fotograma de la animación renueva la ventana; al terminar quedan estos ms de margen.
+  const IGNORE_SCROLL_MS = 150;
+  const ignoreEditorScrollUntil = useRef(0);
+  const ignorePdfScrollUntil = useRef(0);
+  const scrollSyncTimer = useRef<number | undefined>(undefined);
+  const scrollSyncSeq = useRef(0);
+  const canSyncScroll = syncScroll && compileJob?.status === "success" && !!selectedFile;
+  useEffect(() => () => window.clearTimeout(scrollSyncTimer.current), []);
+
+  const handleEditorScrollLine = (line: number) => {
+    recordEditorLine(line);
+    if (!canSyncScroll || !compileJob || !selectedFile || Date.now() < ignoreEditorScrollUntil.current) return;
+    window.clearTimeout(scrollSyncTimer.current);
+    const seq = ++scrollSyncSeq.current;
+    scrollSyncTimer.current = window.setTimeout(async () => {
+      try {
+        const result = await compileApi.synctexForward(projectId, compileJob.id, { file: selectedFile.path, line, column: 1 });
+        if (seq !== scrollSyncSeq.current || !result.found) return;
+        pdfPreviewRef.current?.scrollToPositionSilently(result.page, result.y, () => {
+          ignorePdfScrollUntil.current = Date.now() + IGNORE_SCROLL_MS;
+        });
+      } catch {
+        // sin SyncTeX para este punto: el PDF se queda donde está
+      }
+    }, 120);
+  };
+
+  const handlePdfScrollPosition = (page: number, x: number, y: number) => {
+    if (!canSyncScroll || !compileJob || !selectedFile || Date.now() < ignorePdfScrollUntil.current) return;
+    window.clearTimeout(scrollSyncTimer.current);
+    const seq = ++scrollSyncSeq.current;
+    scrollSyncTimer.current = window.setTimeout(async () => {
+      try {
+        const result = await compileApi.synctexBackward(projectId, compileJob.id, { page, x, y });
+        if (seq !== scrollSyncSeq.current || !result.found || !logPathMatches(result.file, selectedFile.path)) return;
+        editorRef.current?.scrollLineToTop(result.line, () => {
+          ignoreEditorScrollUntil.current = Date.now() + IGNORE_SCROLL_MS;
+        });
+      } catch {
+        // idem
+      }
+    }, 120);
+  };
+
+  // Botón flotante "Comentar" tras seleccionar texto en el editor: abre (o
+  // cambia a) el panel de Comentarios con el formulario ya listo para ese rango.
+  function handleRequestComment(from: number, to: number) {
+    setPendingCommentDraft({ from, to });
+    setActivePanel("comments");
+  }
+
+  // Clic sobre el punto de una línea con comentarios en el margen del editor.
+  function handleCommentGutterClick() {
+    setActivePanel("comments");
+  }
+
+  // Completa un salto PDF→código pendiente en cuanto el editor del fichero de
+  // destino termina de sincronizar (ver handleBackwardSync).
+  useEffect(() => {
+    if (pendingScrollLine == null || syncStatus !== "connected") return;
+    editorRef.current?.scrollToLine(pendingScrollLine);
+    setPendingScrollLine(null);
+  }, [syncStatus, pendingScrollLine]);
+
+  function saveBlob(blob: Blob, fileName: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const handleDownloadFile = async (file: ProjectFile) => {
+    try {
+      await flushCollabDocs(); // el servidor lee el Y.Doc persistido (con debounce): se fuerza el guardado de lo recién tecleado
+      saveBlob(await filesApi.download(projectId, file.id), file.path.split("/").pop() || file.path);
+    } catch (err) {
+      pushToast({ kind: "error", message: err instanceof Error ? `No se pudo descargar el fichero: ${err.message}` : "No se pudo descargar el fichero." });
+    }
+  };
+
+  const handleDownloadProject = async () => {
+    try {
+      await flushCollabDocs();
+      saveBlob(await projectsApi.downloadZip(projectId), `${project?.name ?? "proyecto"}.zip`);
+    } catch (err) {
+      pushToast({ kind: "error", message: err instanceof Error ? `No se pudo descargar el proyecto: ${err.message}` : "No se pudo descargar el proyecto." });
+    }
+  };
+
+  // Cierra el menú "⋮" del panel de Ficheros al hacer clic fuera.
+  useEffect(() => {
+    if (!fileTreeMenuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (!(e.target as HTMLElement).closest(".file-tree-menu")) setFileTreeMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [fileTreeMenuOpen]);
+
+  const logErrorCount = compileJob?.log.filter((e) => e.severity === "error").length ?? 0;
+  const sidePanelExtras = (
+    <>
+      {showOutline && activeTab?.kind === "file" && isTextFile && selectedFileId && (
+        <OutlinePanel
+          key={selectedFileId}
+          editorRef={editorRef}
+          onGoToLine={(line) => editorRef.current?.scrollToLine(line)}
+        />
+      )}
+      <div className="panel-footer-bar">
+        <button
+          className={showOutline ? "footer-toggle-button active" : "footer-toggle-button"}
+          onClick={() => setShowOutline((v) => !v)}
+          title={showOutline ? "Ocultar el índice de secciones" : "Mostrar el índice de secciones"}
+        >
+          <ListIcon width={14} height={14} />
+          Índice
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="editor-layout">
+      <header className="editor-header">
+        <Link to="/" className="back-button" title="Volver a Proyectos" aria-label="Volver a Proyectos">
+          <ArrowLeftIcon width={18} height={18} />
+        </Link>
+        {editingProjectName ? (
+          <input
+            ref={projectNameInputRef}
+            className="project-title-input"
+            value={projectNameDraft}
+            onChange={(e) => setProjectNameDraft(e.target.value)}
+            onBlur={submitProjectNameEdit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitProjectNameEdit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setEditingProjectName(false);
+              }
+            }}
+          />
+        ) : (
+          <h1
+            className={canRenameProject ? "project-title-editable" : undefined}
+            onClick={canRenameProject ? startEditingProjectName : undefined}
+            title={canRenameProject ? "Cambiar el nombre del proyecto" : undefined}
+          >
+            {project?.name}
+          </h1>
+        )}
+        <div className="editor-actions">
+          <OnlineUsers users={onlineUsers} />
+          <span className="save-status">{isTextFile ? SYNC_LABEL[syncStatus] : ""}</span>
+        </div>
+      </header>
+
+      <div className="editor-workspace" ref={workspaceRef}>
+        <IconRail active={activePanel} onSelect={setActivePanel} onOpenSettings={() => setShowSettings(true)} />
+
+        {activePanel === "files" && (
+          <>
+            <aside className="side-panel" style={{ width: sidePanelWidth }}>
+              <div className="side-panel-body">
+              <div className="file-tree-header">
+                <h3>Ficheros</h3>
+                <div className="file-tree-header-actions">
+                  {!readOnly && (
+                    <>
+                      <button
+                        className="panel-action-button panel-action-button-icon"
+                        onClick={() => setShowNewFolderDialog(true)}
+                        title="Nueva carpeta"
+                        aria-label="Nueva carpeta"
+                      >
+                        <NewFolderIcon width={14} height={14} />
+                      </button>
+                      <button
+                        className="panel-action-button panel-action-button-icon"
+                        onClick={() => setShowNewFileDialog(true)}
+                        title="Nuevo fichero"
+                        aria-label="Nuevo fichero"
+                      >
+                        <AddIcon width={14} height={14} />
+                      </button>
+                    </>
+                  )}
+                  <div className="file-tree-menu">
+                    <button
+                      className="panel-action-button panel-action-button-icon"
+                      onClick={() => setFileTreeMenuOpen((v) => !v)}
+                      title="Más opciones"
+                      aria-label="Más opciones del panel de ficheros"
+                    >
+                      <MoreIcon width={14} height={14} />
+                    </button>
+                    {fileTreeMenuOpen && (
+                      <div className="file-tree-menu-dropdown">
+                        <label className="file-tree-menu-item">
+                          <input
+                            type="checkbox"
+                            checked={showHiddenFiles}
+                            onChange={(e) => setShowHiddenFiles(e.target.checked)}
+                          />
+                          Mostrar ficheros ocultos
+                        </label>
+                        <button
+                          className="file-tree-menu-item"
+                          onClick={() => {
+                            setFileTreeMenuOpen(false);
+                            void handleDownloadProject();
+                          }}
+                        >
+                          <DownloadArrowIcon width={14} height={14} />
+                          Descargar proyecto (.zip)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <FileTreeView
+                files={files ?? []}
+                selectedFileId={selectedFileId}
+                onSelectFile={openFileInTab}
+                onUploadFiles={onUploadFiles}
+                onRequestRename={setRenameTarget}
+                onRequestDelete={setDeleteTarget}
+                onSetMainFile={(fileId) => setMainFile.mutate(fileId)}
+                onRequestUnwrap={setUnwrapTarget}
+                onDownloadFile={handleDownloadFile}
+                showHiddenFiles={showHiddenFiles}
+                readOnly={readOnly}
+              />
+              </div>
+              {sidePanelExtras}
+            </aside>
+            <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
+          </>
+        )}
+
+        {activePanel === "comments" && selectedFileId && (
+          <>
+            <aside className="side-panel" style={{ width: sidePanelWidth }}>
+              <div className="side-panel-body">
+              <CommentsPanel
+                projectId={projectId}
+                fileId={selectedFileId}
+                currentUserId={currentUser.id}
+                editorRef={editorRef}
+                externalDraft={pendingCommentDraft}
+                onExternalDraftConsumed={() => setPendingCommentDraft(null)}
+              />
+              </div>
+              {sidePanelExtras}
+            </aside>
+            <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
+          </>
+        )}
+
+        {activePanel === "history" && selectedFileId && (
+          <>
+            <aside className="side-panel" style={{ width: sidePanelWidth }}>
+              <div className="side-panel-body">
+              <VersionsPanel
+                projectId={projectId}
+                fileId={selectedFileId}
+                onOpenDiff={({ fileId, from, to }) => openDiffTab(fileId, from, to, versionLabel(from), versionLabel(to))}
+              />
+              </div>
+              {sidePanelExtras}
+            </aside>
+            <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
+          </>
+        )}
+
+        {activePanel === "review" && selectedFileId && (
+          <>
+            <aside className="side-panel" style={{ width: sidePanelWidth }}>
+              <div className="side-panel-body">
+              <TrackedChangesPanel projectId={projectId} fileId={selectedFileId} editorRef={editorRef} />
+              </div>
+              {sidePanelExtras}
+            </aside>
+            <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
+          </>
+        )}
+
+        <main className={trackChangesEnabled ? "editor-column review-mode" : "editor-column"} style={{ width: editorWidth }}>
+          <EditorTabs
+            tabs={tabDescriptors}
+            activeTabId={activeTabId}
+            onSelect={setActiveTabId}
+            onClose={closeTab}
+            onCloseOthers={closeOtherTabs}
+            onCloseToRight={closeTabsToRight}
+            onCloseAll={closeAllTabs}
+          />
+          {activeTab?.kind === "file" && isTextFile && (
+            <EditorToolbar
+              editorRef={editorRef}
+              disabled={readOnly || !selectedFileId}
+              trackChangesEnabled={trackChangesEnabled}
+              onToggleTrackChanges={() => setTrackChangesEnabled((v) => !v)}
+              onCompile={() => startCompile.mutate()}
+              compiling={compiling}
+              compileDisabled={!mainFile || readOnly}
+            />
+          )}
+          {activeTab?.kind === "file" && isTextFile && (
+            <CollaborativeEditor
+              key={selectedFileId}
+              ref={editorRef}
+              projectId={projectId}
+              fileId={selectedFileId!}
+              filePath={selectedFile?.path ?? ""}
+              userId={currentUser.id}
+              userName={currentUser.name}
+              readOnly={readOnly}
+              lineWrap={lineWrap}
+              comments={fileComments}
+              trackChangesEnabled={trackChangesEnabled}
+              trackedChanges={fileTrackedChanges}
+              errorLines={errorLines}
+              onScrollLine={handleEditorScrollLine}
+              onSyncStatusChange={setSyncStatus}
+              onAwarenessChange={setOnlineUsers}
+              onForwardSync={handleForwardSync}
+              onCommentGutterClick={handleCommentGutterClick}
+              onRequestComment={handleRequestComment}
+            />
+          )}
+          {activeTab?.kind === "file" && !isTextFile && selectedFile && <FileViewer projectId={projectId} file={selectedFile} />}
+          {activeTab?.kind === "diff" && (
+            <VersionDiffView
+              fromVersionId={activeTab.fromVersionId}
+              toVersionId={activeTab.toVersionId}
+              fromLabel={activeTab.fromLabel}
+              toLabel={activeTab.toLabel}
+            />
+          )}
+          {activeTab?.kind === "file" && isTextFile ? (
+            <EditorStatusBar
+              lineWrap={lineWrap}
+              onToggleLineWrap={() => setLineWrap((w) => !w)}
+              syncScroll={syncScroll}
+              onToggleSyncScroll={() => setSyncScroll((v) => !v)}
+              onOpenWordCount={() => setShowWordCount(true)}
+              wordCountDisabled={!mainFile}
+            />
+          ) : (
+            <div className="panel-footer-bar" />
+          )}
+        </main>
+
+        <ResizeHandle onDrag={(dx) => setEditorWidth((w) => clamp(w + dx, MIN_EDITOR_WIDTH, getMaxEditorWidth()))} />
+
+        <section className="preview-column">
+          <PdfPreview
+            ref={pdfPreviewRef}
+            blob={pdfBlob}
+            compiling={compiling}
+            downloadFileName={mainFile?.path.split("/").pop()?.replace(/\.tex$/i, ".pdf") ?? "documento.pdf"}
+            onBackwardSync={handleBackwardSync}
+            onScrollPosition={canSyncScroll ? handlePdfScrollPosition : undefined}
+            initialView={initialView}
+            onViewChange={queueViewState}
+          />
+          {compileJob && showLog && <CompileLogPanel log={compileJob.log} onSelect={handleLogEntryClick} />}
+          <div className="panel-footer-bar">
+            <button
+              className={showLog ? "footer-toggle-button active" : "footer-toggle-button"}
+              onClick={() => setShowLog((v) => !v)}
+              disabled={!compileJob}
+              title={showLog ? "Ocultar registro de compilación" : "Mostrar registro de compilación"}
+            >
+              <TerminalIcon width={14} height={14} />
+              Consola
+              {!showLog && logErrorCount > 0 && <span className="pdf-toolbar-badge">{logErrorCount}</span>}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {showSettings && project && (
+        <ProjectSettingsModal
+          projectId={projectId}
+          projectName={project.name}
+          compileEngine={project.compileEngine}
+          myRole={myRole}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showWordCount && (
+        <WordCountModal
+          projectId={projectId}
+          mainFileId={mainFile?.id}
+          onClose={() => setShowWordCount(false)}
+        />
+      )}
+
+      {showNewFileDialog && (
+        <PromptDialog
+          title="Nuevo fichero"
+          label="Ruta del nuevo fichero"
+          placeholder="secciones/intro.tex"
+          confirmLabel="Crear"
+          onSubmit={onNewFileSubmit}
+          onCancel={() => setShowNewFileDialog(false)}
+        />
+      )}
+
+      {showNewFolderDialog && (
+        <PromptDialog
+          title="Nueva carpeta"
+          label="Ruta de la nueva carpeta"
+          placeholder="secciones"
+          confirmLabel="Crear"
+          onSubmit={onNewFolderSubmit}
+          onCancel={() => setShowNewFolderDialog(false)}
+        />
+      )}
+
+      {renameTarget && (
+        <PromptDialog
+          title={renameTarget.kind === "file" ? "Renombrar fichero" : "Renombrar carpeta"}
+          label="Nuevo nombre"
+          initialValue={renameTarget.currentName}
+          confirmLabel="Renombrar"
+          onSubmit={onRenameSubmit}
+          onCancel={() => setRenameTarget(null)}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title={deleteTarget.kind === "file" ? "Borrar fichero" : "Borrar carpeta"}
+          message={
+            deleteTarget.kind === "file"
+              ? `¿Borrar "${deleteTarget.name}"? No se puede deshacer.`
+              : `¿Borrar la carpeta "${deleteTarget.name}" y todo su contenido? No se puede deshacer.`
+          }
+          confirmLabel="Borrar"
+          danger
+          onConfirm={onDeleteConfirm}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
+
+      {overwriteTarget && (
+        <ConfirmDialog
+          title="Sobrescribir ficheros"
+          message={
+            overwriteTarget.length === 1
+              ? `Ya existe "${overwriteTarget[0].path}". ¿Quieres sobrescribirlo?`
+              : `Ya existen estos ficheros: ${overwriteTarget.map((e) => `"${e.path}"`).join(", ")}. ¿Quieres sobrescribirlos?`
+          }
+          confirmLabel="Sobrescribir"
+          danger
+          onConfirm={onOverwriteConfirm}
+          onCancel={() => setOverwriteTarget(null)}
+        />
+      )}
+
+      {unwrapTarget && (
+        <ConfirmDialog
+          title="Extraer contenido de la carpeta"
+          message={`El contenido de "${unwrapTarget.name}" pasará a la carpeta superior y "${unwrapTarget.name}" desaparecerá. No se borra ningún fichero.`}
+          confirmLabel="Extraer"
+          onConfirm={onUnwrapConfirm}
+          onCancel={() => setUnwrapTarget(null)}
+        />
+      )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}

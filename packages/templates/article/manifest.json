@@ -1,0 +1,7 @@
+{
+  "name": "Artículo académico",
+  "description": "Artículo básico de una columna: título, autor, resumen y secciones numeradas.",
+  "category": "article",
+  "mainFile": "main.tex",
+  "files": [{ "path": "main.tex", "type": "tex" }]
+}
