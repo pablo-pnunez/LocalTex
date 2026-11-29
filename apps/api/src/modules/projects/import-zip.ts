@@ -1,6 +1,6 @@
 import AdmZip from "adm-zip";
 import { prisma } from "@localtex/db";
-import type { CompileEngine, Project } from "@localtex/shared-types";
+import { isSafeProjectPath, type CompileEngine, type Project } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
 import { storage, storageKeyForProjectFile } from "../../storage/index.js";
 import { seedYjsDocument } from "../files/yjs-sync.js";
@@ -27,6 +27,14 @@ function toProject(p: {
   };
 }
 
+interface ImportEntry {
+  path: string;
+  entry: AdmZip.IZipEntry;
+}
+
+/** Hay ZIP hechos en Windows con barras invertidas, o con rutas que empiezan por "/" o "./". */
+const normalizeEntryName = (name: string) => name.replace(/\\/g, "/").replace(/^(\.?\/)+/, "");
+
 /**
  * Crea un proyecto a partir de un .zip (p.ej. exportado de Overleaf u otro
  * editor): cada entrada se convierte en un ProjectFile, con el mismo id de
@@ -41,20 +49,22 @@ export async function createProjectFromZip(userId: string, name: string, zipBuff
     throw new AppError("El fichero no es un ZIP válido", 400);
   }
 
-  const rawEntries = zip.getEntries().filter((e) => !e.isDirectory);
   const seenPaths = new Set<string>();
-  const entries = rawEntries.filter((e) => {
-    const path = e.entryName.replace(/^\/+/, "");
-    if (IGNORED_ENTRY_PATTERNS.some((p) => p.test(path))) return false;
-    if (seenPaths.has(path)) return false; // el zip trae rutas duplicadas: nos quedamos con la primera
+  const entries: ImportEntry[] = [];
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const path = normalizeEntryName(entry.entryName);
+    if (IGNORED_ENTRY_PATTERNS.some((p) => p.test(path))) continue;
+    if (!isSafeProjectPath(path)) throw new AppError(`El ZIP contiene una ruta no válida: "${entry.entryName}"`, 400);
+    if (seenPaths.has(path)) continue; // el zip trae rutas duplicadas: nos quedamos con la primera
     seenPaths.add(path);
-    return true;
-  });
+    entries.push({ path, entry });
+  }
 
   if (entries.length === 0) throw new AppError("El ZIP no contiene ningún fichero utilizable", 400);
 
   // Se descomprime de una en una (sin acumular en memoria) para saber cuánto ocupará.
-  const totalBytes = entries.reduce((total, e) => total + e.getData().byteLength, 0);
+  const totalBytes = entries.reduce((total, e) => total + e.entry.getData().byteLength, 0);
 
   return withOwnerLock(userId, async () => {
     await assertProjectSlot(userId);
@@ -63,17 +73,16 @@ export async function createProjectFromZip(userId: string, name: string, zipBuff
   });
 }
 
-async function importEntries(userId: string, name: string, entries: AdmZip.IZipEntry[]): Promise<Project> {
+async function importEntries(userId: string, name: string, entries: ImportEntry[]): Promise<Project> {
   const project = await prisma.project.create({
     data: { name, ownerId: userId, members: { create: { userId, role: "owner", status: "active" } } }
   });
 
   // Fichero principal: preferimos un "main.tex" (a cualquier profundidad); si no hay, el primer .tex del zip.
-  const texPaths = entries.map((e) => e.entryName.replace(/^\/+/, "")).filter((p) => /\.tex$/i.test(p));
+  const texPaths = entries.map((e) => e.path).filter((p) => /\.tex$/i.test(p));
   const mainPath = texPaths.find((p) => /(^|\/)main\.tex$/i.test(p)) ?? texPaths[0];
 
-  for (const entry of entries) {
-    const path = entry.entryName.replace(/^\/+/, "");
+  for (const { path, entry } of entries) {
     const content = entry.getData();
     const type = inferFileType(path);
     const isMainFile = path === mainPath;

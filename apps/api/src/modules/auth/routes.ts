@@ -3,6 +3,7 @@ import { loginRequestSchema, type AuthConfig, type AuthResponse } from "@localte
 import { env } from "../../env.js";
 import { authenticate } from "../../plugins/authenticate.js";
 import { AccountDisabledError, getUserById, loginUser, loginWithOidc, logoutSession, refreshSession } from "./service.js";
+import { clearLoginAttempts, registerLoginAttempt } from "./login-limiter.js";
 import { buildAuthorizationUrl, completeAuthorization, isOidcEnabled, type OidcLoginState } from "./oidc.js";
 
 const REFRESH_COOKIE = "localtex_refresh_token";
@@ -30,7 +31,15 @@ function clearRefreshCookie(reply: FastifyReply) {
 export async function authRoutes(app: FastifyInstance) {
   app.post("/auth/login", async (req, reply) => {
     const body = loginRequestSchema.parse(req.body);
+    const wait = registerLoginAttempt(req.ip, body.email);
+    if (wait !== null) {
+      return reply
+        .status(429)
+        .header("Retry-After", wait)
+        .send({ error: `Demasiados intentos. Vuelve a probar en ${Math.ceil(wait / 60)} min.` });
+    }
     const { user, accessToken, refreshToken } = await loginUser(body);
+    clearLoginAttempts(req.ip, body.email);
     setRefreshCookie(reply, refreshToken);
     return reply.send({ user, accessToken } satisfies AuthResponse);
   });

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { createFileRequestSchema, updateFileRequestSchema } from "@localtex/shared-types";
+import { createFileRequestSchema, projectPathSchema, updateFileRequestSchema } from "@localtex/shared-types";
 import { authenticate } from "../../plugins/authenticate.js";
 import { requireProjectEditor, requireProjectMember } from "../../plugins/project-access.js";
 import * as files from "./service.js";
@@ -66,14 +66,14 @@ export async function fileRoutes(app: FastifyInstance) {
     const data = await req.file();
     if (!data) return reply.status(400).send({ error: "No se recibió ningún fichero" });
 
-    const path = (req.query?.path as string | undefined) ?? data.filename;
+    const path = projectPathSchema.parse((req.query?.path as string | undefined) ?? data.filename);
     const buffer = await data.toBuffer();
     const file = await files.createFileFromUpload(req.params.id, path, buffer, req.query?.overwrite === "true");
     return reply.status(201).send(file);
   });
 
-  const folderBodySchema = z.object({ path: z.string().min(1) });
-  const renameFolderBodySchema = z.object({ path: z.string().min(1), newPath: z.string().min(1) });
+  const folderBodySchema = z.object({ path: projectPathSchema });
+  const renameFolderBodySchema = z.object({ path: projectPathSchema, newPath: projectPathSchema });
 
   app.post("/projects/:id/folders/rename", { preHandler: requireProjectEditor }, async (req: any, reply) => {
     const { path, newPath } = renameFolderBodySchema.parse(req.body);

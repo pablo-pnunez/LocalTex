@@ -5,6 +5,8 @@ import multipart from "@fastify/multipart";
 import websocket from "@fastify/websocket";
 import { ZodError } from "zod";
 import { AppError } from "./errors.js";
+import { env } from "./env.js";
+import { allowedOrigins } from "./plugins/cors-origins.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { projectRoutes } from "./modules/projects/routes.js";
@@ -21,7 +23,9 @@ import { quotaRoutes } from "./modules/quotas/routes.js";
 
 export async function buildServer() {
   const app = Fastify({
-    logger: true
+    logger: true,
+    // Se confía en los TRUST_PROXY saltos más cercanos (0 = en ninguno).
+    trustProxy: (_address: string, hop: number) => hop < env.TRUST_PROXY
   });
 
   app.setErrorHandler((err, req, reply) => {
@@ -42,7 +46,9 @@ export async function buildServer() {
     return reply.status(500).send({ error: "Error interno del servidor" });
   });
 
-  await app.register(cors, { origin: true, credentials: true });
+  // Lista cerrada: reflejar cualquier origen dejaría a otra web leer respuestas
+  // pedidas con la cookie de sesión.
+  await app.register(cors, { origin: allowedOrigins(env.WEB_URL, env.CORS_ORIGINS), credentials: true });
   await app.register(cookie);
   // Límite generoso pero explícito: por defecto @fastify/multipart no limita
   // el tamaño de fichero, lo que en un self-host expuesto sería un vector de

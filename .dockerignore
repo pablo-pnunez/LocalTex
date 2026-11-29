@@ -1,0 +1,16 @@
+# Contexto de construcción de las imágenes (infra/docker/*.Dockerfile).
+# Los secretos nunca deben acabar dentro de una imagen.
+.env
+.env.*
+**/.env
+**/.env.*
+
+.git
+.claude
+
+# Se generan dentro de la imagen
+**/node_modules
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+**/*.log

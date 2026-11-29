@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isSafeProjectPath } from "@localtex/shared-types";
 import { mkdir, rm, chmod, writeFile } from "node:fs/promises";
 import { prisma } from "@localtex/db";
 import { AppError } from "../../errors.js";
@@ -34,12 +35,12 @@ export async function materializeWorkspace(
     );
   }
 
-  const workspacePath = join(env.WORKSPACES_PATH, jobId);
+  // Por si quedan en la base de datos rutas anteriores a la validación.
+  const unsafe = files.find((f) => !isSafeProjectPath(f.path));
+  if (unsafe) throw new AppError(`El fichero "${unsafe.path}" tiene una ruta no válida: renómbralo o bórralo`, 400);
+
+  const workspacePath = workspaceDir(jobId);
   await mkdir(workspacePath, { recursive: true });
-  // apps/api corre como root; apps/compiler corre como usuario no-root
-  // (uid 10001) en un contenedor distinto y necesita poder crear out/ y
-  // escribir el PDF/log dentro de este mismo directorio compartido.
-  await chmod(workspacePath, 0o777);
 
   await Promise.all(
     files.map(async (f) => {
@@ -55,9 +56,19 @@ export async function materializeWorkspace(
     })
   );
 
+  // apps/api corre como root; apps/compiler corre como usuario no-root
+  // (uid 10001) en un contenedor distinto y necesita poder crear out/ y
+  // escribir el PDF/log en este directorio compartido. Se abre al final: antes,
+  // el compilador podría colocar enlaces simbólicos que la API seguiría.
+  await chmod(workspacePath, 0o777);
+
   return { workspacePath, mainFilePath: mainFile.path };
 }
 
+export function workspaceDir(jobId: string): string {
+  return join(env.WORKSPACES_PATH, jobId);
+}
+
 export async function cleanupWorkspace(jobId: string): Promise<void> {
-  await rm(join(env.WORKSPACES_PATH, jobId), { recursive: true, force: true });
+  await rm(workspaceDir(jobId), { recursive: true, force: true });
 }

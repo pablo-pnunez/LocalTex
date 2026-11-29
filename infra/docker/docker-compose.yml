@@ -60,7 +60,7 @@ services:
     environment:
       API_PORT: 4000
     ports:
-      - "${API_PORT:-4000}:4000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000"
     volumes:
       - project-files:${STORAGE_PATH:-/data/project-files}
       - compile-workspaces:/workspaces
@@ -81,7 +81,7 @@ services:
     environment:
       COLLAB_PORT: 4001
     ports:
-      - "${COLLAB_PORT:-4001}:4001"
+      - "${BIND_ADDRESS:-127.0.0.1}:${COLLAB_PORT:-4001}:4001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,9 +93,20 @@ services:
       context: ../..
       dockerfile: infra/docker/compiler.Dockerfile
     restart: unless-stopped
-    env_file: ../../.env
+    # Ejecuta documentos de usuarios (LaTeX puede leer ficheros y ejecutar
+    # código), así que NO usa env_file: nunca debe recibir contraseñas ni claves.
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      COMPILE_TIMEOUT_SECONDS: ${COMPILE_TIMEOUT_SECONDS:-60}
+      COMPILE_MAX_CONCURRENCY: ${COMPILE_MAX_CONCURRENCY:-2}
     # Aislamiento: sin puertos publicados, sin red hacia Postgres/Internet,
-    # filesystem de solo lectura salvo /tmp (tmpfs) y el workspace compartido.
+    # filesystem de solo lectura salvo /tmp (tmpfs) y el workspace compartido,
+    # sin privilegios y con un tope de procesos.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
     read_only: true
     tmpfs:
       - /tmp:size=256m
@@ -118,7 +129,7 @@ services:
         VITE_COLLAB_URL: ${VITE_COLLAB_URL:-ws://localhost:4001}
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-5173}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-5173}:80"
     depends_on:
       - api
       - collab

@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
+import { toolEnv } from "./tool-env.js";
 import type { SyncTexForwardResult, SyncTexBackwardResult, SyncTexJobData, SyncTexJobResult } from "@localtex/shared-types";
 
 function run(command: string, args: string[], cwd: string, timeoutMs = 10_000): Promise<{ stdout: string; exitCode: number | null }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd });
+    const child = spawn(command, args, { cwd, env: toolEnv(cwd) });
     let stdout = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     child.stdout.on("data", (chunk) => (stdout += chunk.toString()));

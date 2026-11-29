@@ -21,6 +21,11 @@ const envSchema = z.object({
   // Solo para desarrollo: permite un issuer http:// (Keycloak sin TLS). Por defecto desactivado.
   OIDC_ALLOW_INSECURE_HTTP: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   WEB_URL: z.string().url().default("http://localhost:5173"),
+  // Otros orígenes desde los que se puede usar la API, además de WEB_URL (separados por comas).
+  CORS_ORIGINS: z.string().default(""),
+  // Número de proxies inversos delante de la API: sin esto, detrás de un proxy
+  // todas las peticiones parecen venir de la misma dirección.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_PATH: z.string().min(1),
   WORKSPACES_PATH: z.string().default("/workspaces"),

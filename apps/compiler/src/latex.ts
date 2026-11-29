@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import type { CompileEngine, CompileJobData, CompileJobResult } from "@localtex/shared-types";
 import { env } from "./env.js";
 import { parseLatexLog } from "./log-parser.js";
+import { fileArgument, toolEnv } from "./tool-env.js";
 
 // Flags de latexmk que seleccionan el motor y el modo de generación de PDF:
 // "-pdf" usa pdflatex, "-pdfxe"/"-pdflua" generan el PDF directamente con
@@ -38,7 +39,7 @@ function runWithTimeout(command: string, args: string[], cwd: string, timeoutMs:
   return new Promise((resolve) => {
     // detached: el hijo encabeza su propio grupo de procesos, para poder matar
     // de golpe a latexmk y a lo que este lance (pdflatex, bibtex…).
-    const child = spawn(command, args, { cwd, env: { ...process.env, HOME: cwd }, detached: true });
+    const child = spawn(command, args, { cwd, env: toolEnv(cwd), detached: true });
     let output = "";
     let timedOut = false;
 
@@ -112,13 +113,16 @@ export async function runLatexCompile(data: CompileJobData): Promise<CompileJobR
   await mkdir(outDir, { recursive: true });
 
   const args = [
+    // Sin ficheros de configuración: un latexmkrc del proyecto es código Perl
+    // que latexmk ejecutaría.
+    "-norc",
     ENGINE_FLAGS[data.engine],
     "-interaction=nonstopmode",
     "-halt-on-error",
     "-file-line-error",
     "-synctex=1", // genera <jobname>.synctex.gz, usado para sincronizar código↔PDF (ver synctex.ts)
     `-output-directory=${outDir}`,
-    data.mainFilePath
+    fileArgument(data.mainFilePath)
   ];
 
   const timeoutSeconds = data.timeoutSeconds ?? env.COMPILE_TIMEOUT_SECONDS;

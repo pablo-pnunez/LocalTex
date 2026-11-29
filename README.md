@@ -55,6 +55,24 @@ Para parar y limpiar:
 pnpm docker:down
 ```
 
+## Seguridad y despliegue
+
+Compilar LaTeX es ejecutar código de quien escribe el documento. Por eso:
+
+- El contenedor `compiler` no recibe el `.env`, solo las variables que necesita (ver `docker-compose.yml`). No le añadas secretos.
+- `latexmk` se ejecuta con `-norc`: los ficheros `latexmkrc` de un proyecto **se ignoran**.
+- La API solo acepta del compilador ficheros que estén dentro del workspace del trabajo.
+- Un documento malicioso sí puede ver los workspaces de otras compilaciones que sigan en el volumen compartido. No des acceso a personas en las que no confíes.
+
+Antes de publicarlo:
+
+- Cambia `POSTGRES_PASSWORD`, `JWT_SECRET` y `JWT_REFRESH_SECRET`.
+- Pon delante un proxy con HTTPS (la cookie de sesión solo viaja por HTTPS) y define `TRUST_PROXY=1`.
+- `WEB_URL` (y `CORS_ORIGINS`) deben ser las direcciones exactas desde las que se usa la web.
+- Deja `BIND_ADDRESS=127.0.0.1` si el proxy está en el mismo servidor.
+
+Los accesos fallidos se limitan a 10 por cuenta y 100 por dirección cada 15 minutos.
+
 ## Base de datos
 
 ```bash

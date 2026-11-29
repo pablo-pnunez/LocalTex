@@ -47,6 +47,15 @@ export interface CompileJobResult {
   thumbnailRelativePath?: string; // PNG de la primera página; falta si no se pudo generar
 }
 
+/** El resultado llega por Redis desde un contenedor no confiable: la API lo valida. */
+export const compileJobResultSchema = z.object({
+  success: z.boolean(),
+  timedOut: z.boolean(),
+  log: z.array(compileLogEntrySchema),
+  pdfRelativePath: z.string().max(2048).optional(),
+  thumbnailRelativePath: z.string().max(2048).optional()
+});
+
 export const compileJobSchema = z.object({
   id: z.string().uuid(),
   projectId: z.string().uuid(),

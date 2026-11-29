@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { fileArgument, toolEnv } from "./tool-env.js";
 import type { WordCountJobData, WordCountJobResult, WordCountStats } from "@localtex/shared-types";
 
 const WORDCOUNT_TIMEOUT_MS = 10_000;
@@ -8,7 +9,7 @@ function runTexcount(mainFilePath: string, cwd: string): Promise<{ output: strin
     // -inc: sigue \input/\include (necesario en proyectos multi-fichero como
     // la plantilla de tesis). -sum: consolida el recuento de todos los
     // ficheros incluidos en un único bloque final, en vez de uno por fichero.
-    const child = spawn("texcount", ["-inc", "-sum", mainFilePath], { cwd });
+    const child = spawn("texcount", ["-inc", "-sum", fileArgument(mainFilePath)], { cwd, env: toolEnv(cwd) });
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), WORDCOUNT_TIMEOUT_MS);
 
