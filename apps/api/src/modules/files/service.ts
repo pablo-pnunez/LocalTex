@@ -1,7 +1,8 @@
 import { prisma } from "@localtex/db";
 import type { CreateFileRequest, FileType, ProjectFile, UpdateFileRequest } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
-import { storage, storageKeyForProjectFile } from "../../storage/index.js";
+import { storage, storageKeyForProjectFile, storageKeyForVersionSnapshot } from "../../storage/index.js";
+import { deleteStoredFiles } from "../../storage/cleanup.js";
 import { readYjsDocumentText, seedYjsDocument } from "./yjs-sync.js";
 import { assertStorage, withProjectOwnerLock } from "../quotas/service.js";
 
@@ -204,10 +205,40 @@ async function updateFileLocked(
   return toProjectFile(updated);
 }
 
+/**
+ * Borra filas de ficheros y, después, su contenido y los snapshots de sus
+ * versiones. Las claves se leen antes: la cascada elimina las filas de Version.
+ */
+async function deleteFilesAndContent(projectId: string, fileIds: string[]): Promise<void> {
+  const files = await prisma.projectFile.findMany({
+    where: { id: { in: fileIds }, projectId },
+    select: { id: true, storageKey: true, versions: { select: { id: true, storageKey: true } } }
+  });
+
+  await prisma.projectFile.deleteMany({ where: { id: { in: files.map((f) => f.id) } } });
+
+  // Además de la clave guardada, la canónica: cubre filas a medio crear (storageKey "").
+  await deleteStoredFiles(
+    files.flatMap((f) => [
+      f.storageKey,
+      storageKeyForProjectFile(projectId, f.id),
+      ...f.versions.flatMap((v) => [v.storageKey, storageKeyForVersionSnapshot(v.id)])
+    ])
+  );
+}
+
 export async function deleteFile(projectId: string, fileId: string): Promise<void> {
-  const file = await getFileMeta(projectId, fileId);
-  await prisma.projectFile.delete({ where: { id: fileId } });
-  await storage.deleteFile(file.storageKey);
+  await getFileMeta(projectId, fileId);
+  await deleteFilesAndContent(projectId, [fileId]);
+}
+
+/**
+ * Prisma no escapa `_` ni `%` en `startsWith` (actúan como comodines de LIKE:
+ * "a_b/" también encontraría "axb/"), así que se vuelve a filtrar aquí.
+ */
+async function findFilesByPrefix(projectId: string, prefix: string) {
+  const candidates = await prisma.projectFile.findMany({ where: { projectId, path: { startsWith: prefix } } });
+  return candidates.filter((f) => f.path.startsWith(prefix));
 }
 
 /**
@@ -219,7 +250,7 @@ export async function deleteFile(projectId: string, fileId: string): Promise<voi
  */
 export async function renameFolder(projectId: string, folderPath: string, newFolderPath: string): Promise<void> {
   const prefix = `${folderPath}/`;
-  const affected = await prisma.projectFile.findMany({ where: { projectId, path: { startsWith: prefix } } });
+  const affected = await findFilesByPrefix(projectId, prefix);
   if (affected.length === 0) throw new FileError("Carpeta no encontrada", 404);
 
   const newPrefix = `${newFolderPath}/`;
@@ -235,11 +266,10 @@ export async function renameFolder(projectId: string, folderPath: string, newFol
 
 export async function deleteFolder(projectId: string, folderPath: string): Promise<void> {
   const prefix = `${folderPath}/`;
-  const affected = await prisma.projectFile.findMany({ where: { projectId, path: { startsWith: prefix } } });
+  const affected = await findFilesByPrefix(projectId, prefix);
   if (affected.length === 0) throw new FileError("Carpeta no encontrada", 404);
 
-  await prisma.projectFile.deleteMany({ where: { id: { in: affected.map((f) => f.id) } } });
-  await Promise.all(affected.map((f) => storage.deleteFile(f.storageKey)));
+  await deleteFilesAndContent(projectId, affected.map((f) => f.id));
 }
 
 /**
@@ -250,7 +280,7 @@ export async function deleteFolder(projectId: string, folderPath: string): Promi
  */
 export async function unwrapFolder(projectId: string, folderPath: string): Promise<void> {
   const prefix = `${folderPath}/`;
-  const affected = await prisma.projectFile.findMany({ where: { projectId, path: { startsWith: prefix } } });
+  const affected = await findFilesByPrefix(projectId, prefix);
   if (affected.length === 0) throw new FileError("Carpeta no encontrada", 404);
 
   const lastSlash = folderPath.lastIndexOf("/");

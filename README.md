@@ -117,6 +117,19 @@ Desde **Administración** (en el panel de proyectos, visible solo para administr
 - Segundos por compilación (1 a 3600): sustituye a `COMPILE_TIMEOUT_SECONDS`, al alza o a la baja. Sin cuota se usa esa variable. `COMPILE_MAX_CONCURRENCY` sigue siendo el máximo de todo el servidor.
 - El control de peticiones simultáneas supone una única instancia de la API.
 
+## Almacenamiento y ficheros huérfanos
+
+Borrar un fichero, una carpeta o un proyecto elimina también su contenido en el almacenamiento, los snapshots de sus versiones y, en el caso del proyecto, sus PDF, miniaturas y workspaces de compilación. Los PDF y las miniaturas de compilaciones anteriores de un proyecto que sigue existiendo se conservan.
+
+Las versiones anteriores de LocalTex no lo hacían. Para revisar lo que quedó, con los contenedores levantados (reconstrúyelos antes con `pnpm docker:up`):
+
+```bash
+pnpm admin:storage-orphans                # solo informa; --list muestra cada clave
+pnpm admin:storage-orphans --quarantine   # mueve los huérfanos a _quarantine/<fecha>/
+```
+
+Antes de apartar nada, haz copia de seguridad del volumen `project-files` y de la base de datos. El script nunca borra: `--restore <fecha>` devuelve un lote a su sitio y, al terminar `--quarantine`, se indica cómo eliminarlo a mano. Si restauras una copia antigua de la base de datos, no ejecutes la limpieza: el contenido más reciente parecería huérfano.
+
 ## Estado del proyecto
 
 - ✅ **Fase 0 — scaffolding**: monorepo, Docker Compose, healthchecks.

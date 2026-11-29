@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile, rm, copyFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, rmdir, rename, readdir, stat, copyFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve, relative } from "node:path";
-import type { StorageAdapter } from "./adapter.js";
+import { dirname, join, resolve, relative, sep } from "node:path";
+import type { StorageAdapter, StorageEntry } from "./adapter.js";
 
 export class LocalFsAdapter implements StorageAdapter {
   constructor(private readonly basePath: string) {}
@@ -17,8 +17,17 @@ export class LocalFsAdapter implements StorageAdapter {
 
   async saveFile(key: string, content: Buffer | string): Promise<void> {
     const full = this.resolveKey(key);
-    await mkdir(dirname(full), { recursive: true });
-    await writeFile(full, content);
+    // Un borrado simultáneo puede eliminar el directorio (vacío) entre el
+    // mkdir y la escritura (ver removeEmptyParents): se reintenta.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await mkdir(dirname(full), { recursive: true });
+        await writeFile(full, content);
+        return;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT" || attempt >= 5) throw err;
+      }
+    }
   }
 
   async getFile(key: string): Promise<Buffer> {
@@ -26,7 +35,43 @@ export class LocalFsAdapter implements StorageAdapter {
   }
 
   async deleteFile(key: string): Promise<void> {
-    await rm(this.resolveKey(key), { force: true });
+    const full = this.resolveKey(key);
+    await rm(full, { force: true });
+    await this.removeEmptyParents(full);
+  }
+
+  async list(): Promise<StorageEntry[]> {
+    const root = resolve(this.basePath);
+    const entries: StorageEntry[] = [];
+    const walk = async (dir: string): Promise<void> => {
+      for (const item of await readdir(dir, { withFileTypes: true })) {
+        const full = join(dir, item.name);
+        if (item.isDirectory()) await walk(full);
+        else if (item.isFile()) entries.push({ key: relative(root, full), sizeBytes: (await stat(full)).size });
+      }
+    };
+    await walk(root);
+    return entries;
+  }
+
+  async moveFile(fromKey: string, toKey: string): Promise<void> {
+    const from = this.resolveKey(fromKey);
+    const to = this.resolveKey(toKey);
+    await mkdir(dirname(to), { recursive: true });
+    await rename(from, to);
+    await this.removeEmptyParents(from);
+  }
+
+  /** Quita los directorios que quedan vacíos por encima de `full`, sin llegar a basePath. */
+  private async removeEmptyParents(full: string): Promise<void> {
+    const root = resolve(this.basePath);
+    for (let dir = dirname(full); dir.startsWith(root + sep); dir = dirname(dir)) {
+      try {
+        await rmdir(dir); // falla si no está vacío
+      } catch {
+        return;
+      }
+    }
   }
 
   async exists(key: string): Promise<boolean> {

@@ -19,6 +19,7 @@
     "db:studio": "bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma studio",
     "admin:create": "docker compose -f infra/docker/docker-compose.yml --env-file .env exec api node dist/scripts/create-admin.js",
     "admin:set-role": "docker compose -f infra/docker/docker-compose.yml --env-file .env exec api node dist/scripts/set-role.js",
+    "admin:storage-orphans": "docker compose -f infra/docker/docker-compose.yml --env-file .env exec api node dist/scripts/storage-orphans.js",
     "docker:up": "docker compose -f infra/docker/docker-compose.yml --env-file .env up --build",
     "docker:down": "docker compose -f infra/docker/docker-compose.yml down",
     "dev:stack": "bash scripts/dev-stack.sh"

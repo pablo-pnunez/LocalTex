@@ -8,10 +8,19 @@
  * es solo añadir una implementación de esta interfaz y seleccionarla por
  * STORAGE_DRIVER, sin tocar el resto del código.
  */
+export interface StorageEntry {
+  key: string;
+  sizeBytes: number;
+}
+
 export interface StorageAdapter {
   saveFile(key: string, content: Buffer | string): Promise<void>;
   getFile(key: string): Promise<Buffer>;
+  /** Idempotente: borrar una clave que no existe no es un error. */
   deleteFile(key: string): Promise<void>;
+  /** Todos los ficheros almacenados. Solo para tareas de mantenimiento (ver scripts/storage-orphans.ts). */
+  list(): Promise<StorageEntry[]>;
+  moveFile(fromKey: string, toKey: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   /** Copia un fichero ya almacenado a una ruta absoluta fuera del storage (p.ej. un workspace de compilación). */
   copyTo(key: string, destAbsolutePath: string): Promise<void>;

@@ -5,10 +5,12 @@ import { compileQueueEvents } from "./queue.js";
 import { cleanupWorkspace, workspaceDir } from "./workspace.js";
 import { readWorkspaceFile } from "./workspace-output.js";
 import { broadcastCompileEvent } from "./ws.js";
+import { deleteStoredFiles } from "../../storage/cleanup.js";
 
 const PDF_LIMITS = { maxBytes: 200 * 1024 * 1024, signature: Buffer.from("%PDF-") };
 const THUMBNAIL_LIMITS = { maxBytes: 2 * 1024 * 1024, signature: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) };
 const MAX_LOG_ENTRIES = 2000;
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * apps/compiler no tiene acceso a la BD ni a apps/api (aislamiento de red),
@@ -19,7 +21,7 @@ const MAX_LOG_ENTRIES = 2000;
 export function registerCompileListeners(): void {
   // Un evento inesperado no debe tumbar la API (un rechazo sin capturar lo haría).
   const guard = (jobId: string, task: Promise<void>) =>
-    task.catch((err) => console.error(`[compile] fallo al procesar el job ${jobId}:`, err));
+    task.catch((err) => handleListenerError(jobId, err));
 
   compileQueueEvents.on("active", ({ jobId }) => {
     void guard(jobId, handleActive(jobId));
@@ -34,6 +36,31 @@ export function registerCompileListeners(): void {
   });
 }
 
+const jobExists = async (jobId: string) =>
+  Boolean(await prisma.compileJob.findUnique({ where: { id: jobId }, select: { id: true } }));
+
+/**
+ * Si el proyecto se borra con una compilación en cola o en curso, la fila del
+ * job desaparece: se descarta lo que haya generado. El id viene de Redis, que el
+ * compilador (no confiable) puede escribir, y con él se componen rutas que se
+ * borran: sin la comprobación de formato, un id como ".." borraría fuera.
+ */
+async function discardDeletedJob(jobId: string): Promise<void> {
+  if (!JOB_ID.test(jobId)) return;
+  await deleteStoredFiles([storageKeyForCompiledPdf(jobId), storageKeyForThumbnail(jobId)]);
+  await cleanupWorkspace(jobId);
+}
+
+/** Ningún error de un handler debe tumbar el proceso. */
+async function handleListenerError(jobId: string, err: unknown) {
+  try {
+    if (!(await jobExists(jobId))) return await discardDeletedJob(jobId);
+    console.error(`[compile] fallo al procesar el job ${jobId}:`, err);
+  } catch (cleanupErr) {
+    console.error(`[compile] fallo al procesar el job ${jobId}:`, err, cleanupErr);
+  }
+}
+
 async function handleActive(jobId: string) {
   const job = await prisma.compileJob.update({
     where: { id: jobId },
@@ -45,8 +72,8 @@ async function handleActive(jobId: string) {
 
 async function handleCompleted(jobId: string, returnvalue: unknown) {
   // Solo jobs que esta API creó: de aquí en adelante `jobId` es un id propio y
-  // se puede usar para componer rutas.
-  if (!(await prisma.compileJob.findUnique({ where: { id: jobId }, select: { id: true } }))) return;
+  // se puede usar para componer rutas. Si no está, su proyecto se ha borrado.
+  if (!(await jobExists(jobId))) return discardDeletedJob(jobId);
 
   const parsed = compileJobResultSchema.safeParse(typeof returnvalue === "string" ? JSON.parse(returnvalue) : returnvalue);
   if (!parsed.success) return handleFailed(jobId, "El compilador devolvió un resultado no válido");

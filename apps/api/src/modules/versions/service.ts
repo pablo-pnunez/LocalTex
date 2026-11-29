@@ -3,6 +3,7 @@ import { prisma } from "@localtex/db";
 import type { Version, VersionDiff } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
 import { storage, storageKeyForVersionSnapshot } from "../../storage/index.js";
+import { deleteStoredFiles } from "../../storage/cleanup.js";
 import { readYjsDocumentText } from "../files/yjs-sync.js";
 import { seedYjsDocument } from "../files/yjs-sync.js";
 import { assertStorage, withProjectOwnerLock } from "../quotas/service.js";
@@ -75,11 +76,13 @@ export async function createVersion(
 
   const storageKey = storageKeyForVersionSnapshot(version.id);
   await storage.saveFile(storageKey, text);
-  const updated = await prisma.version.update({
-    where: { id: version.id },
-    data: { storageKey },
-    include: { createdBy: true }
-  });
+  const updated = await prisma.version
+    .update({ where: { id: version.id }, data: { storageKey }, include: { createdBy: true } })
+    .catch(async (err) => {
+      // P2025: el fichero o el proyecto se borraron mientras se guardaba el snapshot.
+      if ((err as { code?: string }).code === "P2025") await deleteStoredFiles([storageKey]);
+      throw err;
+    });
 
   return toVersion(updated);
 }

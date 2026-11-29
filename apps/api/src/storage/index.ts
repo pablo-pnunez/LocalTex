@@ -2,7 +2,7 @@ import { env } from "../env.js";
 import type { StorageAdapter } from "./adapter.js";
 import { LocalFsAdapter } from "./local-fs-adapter.js";
 
-export type { StorageAdapter } from "./adapter.js";
+export type { StorageAdapter, StorageEntry } from "./adapter.js";
 export * from "./local-fs-adapter.js";
 
 function createStorage(): StorageAdapter {

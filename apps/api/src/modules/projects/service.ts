@@ -10,7 +10,15 @@ import type {
   UpdateProjectRequest
 } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
-import { storage, storageKeyForThumbnail } from "../../storage/index.js";
+import {
+  storage,
+  storageKeyForCompiledPdf,
+  storageKeyForProjectFile,
+  storageKeyForThumbnail,
+  storageKeyForVersionSnapshot
+} from "../../storage/index.js";
+import { deleteStoredFiles } from "../../storage/cleanup.js";
+import { cleanupWorkspace } from "../compile/workspace.js";
 import { instantiateTemplate, templateSizeBytes } from "../templates/service.js";
 import { assertProjectSlot, assertStorage, withOwnerLock } from "../quotas/service.js";
 
@@ -108,7 +116,31 @@ export async function updateProject(projectId: string, input: UpdateProjectReque
 }
 
 export async function deleteProject(projectId: string): Promise<void> {
+  // La cascada elimina las filas hijas: hay que saber qué borrar antes.
+  const [files, versions, compileJobs] = await Promise.all([
+    prisma.projectFile.findMany({ where: { projectId }, select: { id: true, storageKey: true } }),
+    prisma.version.findMany({
+      where: { OR: [{ projectId }, { file: { projectId } }] },
+      select: { id: true, storageKey: true }
+    }),
+    prisma.compileJob.findMany({ where: { projectId }, select: { id: true, pdfStorageKey: true } })
+  ]);
+
   await prisma.project.delete({ where: { id: projectId } });
+
+  // Además de las claves guardadas, las canónicas: cubren filas a medio crear.
+  await deleteStoredFiles([
+    ...files.flatMap((f) => [f.storageKey, storageKeyForProjectFile(projectId, f.id)]),
+    ...versions.flatMap((v) => [v.storageKey, storageKeyForVersionSnapshot(v.id)]),
+    ...compileJobs.flatMap((j) => [j.pdfStorageKey, storageKeyForCompiledPdf(j.id), storageKeyForThumbnail(j.id)])
+  ]);
+
+  // El workspace conservado para SyncTeX (y el de una compilación en curso).
+  // Si el compiler aún escribe en él, listener.ts lo limpia al terminar el job.
+  const cleanups = await Promise.allSettled(compileJobs.map((j) => cleanupWorkspace(j.id)));
+  for (const result of cleanups) {
+    if (result.status === "rejected") console.error("[projects] no se pudo borrar un workspace:", result.reason);
+  }
 }
 
 export async function listMembers(projectId: string): Promise<ProjectMember[]> {
