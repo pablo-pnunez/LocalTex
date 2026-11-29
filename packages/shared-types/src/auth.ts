@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { USER_ROLES } from "./roles.js";
 
 export const registerRequestSchema = z.object({
   email: z.string().email(),
@@ -17,6 +18,7 @@ export const authUserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   name: z.string(),
+  role: z.enum(USER_ROLES),
   createdAt: z.string().datetime()
 });
 export type AuthUser = z.infer<typeof authUserSchema>;

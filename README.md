@@ -63,6 +63,18 @@ pnpm db:seed      # registra las plantillas (packages/templates/) en la tabla `t
 pnpm db:studio    # explorador visual de la base de datos
 ```
 
+## Administradores
+
+Cada usuario tiene un rol global, `user` (por defecto) o `admin`, independiente de sus roles en cada proyecto. Ser `admin` no da acceso a proyectos ajenos.
+
+Para nombrar al primer administrador, regístrate desde la web y ejecuta en el servidor, con los contenedores levantados:
+
+```bash
+pnpm admin:set-role tu@email.com admin
+```
+
+El mismo comando con `user` retira el rol.
+
 ## Estado del proyecto
 
 - ✅ **Fase 0 — scaffolding**: monorepo, Docker Compose, healthchecks.

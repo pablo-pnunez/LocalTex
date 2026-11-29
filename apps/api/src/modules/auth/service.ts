@@ -1,5 +1,5 @@
 import { prisma } from "@localtex/db";
-import type { AuthUser } from "@localtex/shared-types";
+import type { AuthUser, UserRole } from "@localtex/shared-types";
 import { env } from "../../env.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { generateRefreshToken, hashRefreshToken, signAccessToken } from "./tokens.js";
@@ -12,11 +12,12 @@ export class AuthError extends AppError {
   }
 }
 
-function toAuthUser(user: { id: string; email: string; name: string; createdAt: Date }): AuthUser {
+function toAuthUser(user: { id: string; email: string; name: string; role: UserRole; createdAt: Date }): AuthUser {
   return {
     id: user.id,
     email: user.email,
     name: user.name,
+    role: user.role,
     createdAt: user.createdAt.toISOString()
   };
 }
