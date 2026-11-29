@@ -47,6 +47,10 @@ export function storageKeyForCompiledPdf(jobId: string): string {
   return join("compile-jobs", jobId, "output.pdf");
 }
 
+export function storageKeyForThumbnail(jobId: string): string {
+  return join("compile-jobs", jobId, "thumbnail.png");
+}
+
 export function storageKeyForVersionSnapshot(versionId: string): string {
   return join("versions", versionId, "snapshot.txt");
 }

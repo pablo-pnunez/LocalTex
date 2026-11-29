@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { CompileEngine, CompileJobData, CompileJobResult } from "@localtex/shared-types";
@@ -63,6 +63,44 @@ function runWithTimeout(command: string, args: string[], cwd: string, timeoutMs:
   });
 }
 
+const THUMBNAIL_TIMEOUT_MS = 20_000;
+const THUMBNAIL_DPI = 48; // un A4 queda en unos 400×560 px
+
+/**
+ * PNG de la primera página del PDF, con Ghostscript (incluido en TeX Live).
+ * Es un extra: si falla, la compilación sigue siendo correcta.
+ */
+async function renderThumbnail(workspacePath: string, pdfRelativePath: string): Promise<string | undefined> {
+  const relativePath = "out/thumbnail.png";
+  const target = join(workspacePath, relativePath);
+  // El documento ha podido dejar algo en esa ruta (incluso un enlace simbólico).
+  await rm(target, { recursive: true, force: true });
+
+  const { exitCode } = await runWithTimeout(
+    "gs",
+    [
+      "-P-", // no cargar ficheros de arranque desde el workspace del usuario
+      "-dSAFER",
+      "-dBATCH",
+      "-dNOPAUSE",
+      "-dQUIET",
+      "-sDEVICE=png16m",
+      "-dFirstPage=1",
+      "-dLastPage=1",
+      "-dUseCropBox",
+      "-dTextAlphaBits=4",
+      "-dGraphicsAlphaBits=4",
+      `-r${THUMBNAIL_DPI}`,
+      `-sOutputFile=${target}`,
+      join(workspacePath, pdfRelativePath)
+    ],
+    workspacePath,
+    THUMBNAIL_TIMEOUT_MS
+  );
+
+  return exitCode === 0 && existsSync(target) ? relativePath : undefined;
+}
+
 /**
  * Ejecuta latexmk sobre un workspace ya materializado por apps/api. Nunca
  * lanza — cualquier fallo de compilación se refleja en el resultado, no como
@@ -99,10 +137,13 @@ export async function runLatexCompile(data: CompileJobData): Promise<CompileJobR
   const pdfName = basename(data.mainFilePath).replace(/\.tex$/i, ".pdf");
   const pdfExists = existsSync(join(outDir, pdfName));
 
+  const success = exitCode === 0 && pdfExists;
+
   return {
-    success: exitCode === 0 && pdfExists,
+    success,
     timedOut,
     log,
-    pdfRelativePath: pdfExists ? `out/${pdfName}` : undefined
+    pdfRelativePath: pdfExists ? `out/${pdfName}` : undefined,
+    thumbnailRelativePath: success ? await renderThumbnail(data.workspacePath, `out/${pdfName}`) : undefined
   };
 }

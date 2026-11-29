@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { configureApiClient, authApi } from "@localtex/api-client";
 import "./styles.css";
+import "./lib/theme.js"; // aplica el tema guardado antes de pintar nada
 import { queryClient } from "./lib/query-client.js";
 import { useAuthStore } from "./state/auth-store.js";
 import { App } from "./App.js";

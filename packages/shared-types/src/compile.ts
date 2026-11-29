@@ -44,6 +44,7 @@ export interface CompileJobResult {
   timedOut: boolean;
   log: CompileLogEntry[];
   pdfRelativePath?: string; // relativa a workspacePath, p.ej. "out/main.pdf"
+  thumbnailRelativePath?: string; // PNG de la primera página; falta si no se pudo generar
 }
 
 export const compileJobSchema = z.object({

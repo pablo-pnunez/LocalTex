@@ -12,17 +12,28 @@ interface IconRailProps {
 function RailButton({
   active,
   label,
+  ariaLabel,
   onClick,
   children
 }: {
-  active: boolean;
+  /** Sin definir en los botones que no alternan un panel. */
+  active?: boolean;
   label: string;
+  ariaLabel?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button className={active ? "rail-button active" : "rail-button"} onClick={onClick} title={label} aria-label={label}>
+    <button
+      type="button"
+      className={active ? "rail-button active" : "rail-button"}
+      onClick={onClick}
+      title={ariaLabel ?? label}
+      aria-label={ariaLabel}
+      aria-pressed={active}
+    >
       {children}
+      <span>{label}</span>
     </button>
   );
 }
@@ -34,7 +45,7 @@ export function IconRail({ active, onSelect, onOpenSettings }: IconRailProps) {
   }
 
   return (
-    <nav className="icon-rail">
+    <nav className="icon-rail" aria-label="Paneles del proyecto">
       <RailButton active={active === "files"} label="Ficheros" onClick={() => toggle("files")}>
         <FileTreeIcon />
       </RailButton>
@@ -48,7 +59,7 @@ export function IconRail({ active, onSelect, onOpenSettings }: IconRailProps) {
         <ReviewIcon />
       </RailButton>
       <div className="rail-spacer" />
-      <RailButton active={false} label="Ajustes del proyecto" onClick={onOpenSettings}>
+      <RailButton label="Ajustes" ariaLabel="Ajustes del proyecto" onClick={onOpenSettings}>
         <SettingsIcon />
       </RailButton>
     </nav>

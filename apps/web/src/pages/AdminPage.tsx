@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { adminApi, authApi, ApiError } from "@localtex/api-client";
+import { adminApi, ApiError } from "@localtex/api-client";
 import { BYTES_PER_MB, resolveQuota, type AdminUser, type UpdateAdminUserRequest } from "@localtex/shared-types";
-import { useAuthStore } from "../state/auth-store.js";
-import { DashboardSidebar } from "../components/DashboardSidebar.js";
+import { AppHeader } from "../components/AppHeader.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { QuotaDialog } from "../components/QuotaDialog.js";
 import { CreateUserDialog } from "../components/CreateUserDialog.js";
@@ -17,8 +16,6 @@ function errorMessage(err: unknown): string {
 
 export function AdminPage() {
   const queryClient = useQueryClient();
-  const user = useAuthStore((s) => s.user);
-  const setUser = useAuthStore((s) => s.setUser);
   const [disableTarget, setDisableTarget] = useState<AdminUser | null>(null);
   const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
   const [creating, setCreating] = useState(false);
@@ -55,21 +52,23 @@ export function AdminPage() {
     }
   });
 
-  async function onLogout() {
-    await authApi.logout();
-    setUser(null);
-  }
-
   const error = users.error ?? settings.error ?? updateUser.error ?? updateSettings.error;
 
   return (
-    <div className="dashboard-shell">
-      <DashboardSidebar userName={user?.name ?? ""} onLogout={onLogout} />
+    <div className="shelf">
+      <AppHeader />
 
-      <main className="dashboard-main">
-        {error && <p className="form-error">{errorMessage(error)}</p>}
+      <main className="shelf-container shelf-main">
+        <div className="shelf-toolbar">
+          <h1>Administración</h1>
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {errorMessage(error)}
+          </p>
+        )}
 
-        <section>
+        <section className="admin-card">
           <h2>Cuotas por defecto</h2>
           <p className="admin-hint">
             Se aplican a cada usuario sobre los proyectos de los que es propietario, salvo que tenga cuotas propias. Deja
@@ -81,7 +80,7 @@ export function AdminPage() {
           )}
         </section>
 
-        <section>
+        <section className="admin-card">
           <div className="admin-section-header">
             <h2>Usuarios</h2>
             <button className="primary-button" onClick={openCreateDialog}>
@@ -90,74 +89,80 @@ export function AdminPage() {
           </div>
           {users.isLoading && <p>Cargando...</p>}
           {users.data && settings.data && (
-            <table className="project-table">
-              <thead>
-                <tr>
-                  <th>Usuario</th>
-                  <th>Proyectos</th>
-                  <th>Almacenamiento</th>
-                  <th>Compilación</th>
-                  <th>Estado</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {users.data.map((u) => (
-                  <tr key={u.id}>
-                    <td>
-                      <div>{u.name}</div>
-                      <div className="admin-user-email">{u.email}</div>
-                      <div className="admin-user-email">
-                        {u.role === "admin" ? "Administrador" : "Usuario"} · alta {formatRelativeTime(u.createdAt)}
-                      </div>
-                    </td>
-                    <td>
-                      {u.projectCount}
-                      <div className="admin-limit">
-                        {formatLimit(resolveQuota(u.maxProjects, settings.data.defaultMaxProjects), (n) => `de ${n}`)}
-                      </div>
-                    </td>
-                    <td>
-                      {formatMb(u.storageBytes)}
-                      <div className="admin-limit">
-                        {formatLimit(
-                          resolveQuota(u.maxStorageMb, settings.data.defaultMaxStorageMb),
-                          (mb) => `de ${formatMb(mb * BYTES_PER_MB)}`
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      {formatLimit(
-                        resolveQuota(u.maxConcurrentCompiles, settings.data.defaultMaxConcurrentCompiles),
-                        (n) => `${n} a la vez`
-                      )}
-                      <div className="admin-limit">
-                        {formatSeconds(u.maxCompileSeconds ?? settings.data.defaultMaxCompileSeconds)}
-                      </div>
-                    </td>
-                    <td>{u.disabledAt ? "Desactivada" : "Activa"}</td>
-                    <td>
-                      <div className="admin-user-actions">
-                        <button disabled={updateUser.isPending} onClick={() => setQuotaTarget(u)}>
-                          Cuotas
-                        </button>
-                        {u.disabledAt ? (
-                          <button disabled={updateUser.isPending} onClick={() => updateUser.mutate({ id: u.id, disabled: false })}>
-                            Reactivar
-                          </button>
-                        ) : (
-                          u.role !== "admin" && (
-                            <button disabled={updateUser.isPending} onClick={() => setDisableTarget(u)}>
-                              Desactivar
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </td>
+            <div className="admin-table-scroll">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Usuario</th>
+                    <th>Proyectos</th>
+                    <th>Almacenamiento</th>
+                    <th>Compilación</th>
+                    <th>Estado</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {users.data.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <div>{u.name}</div>
+                        <div className="admin-user-email">{u.email}</div>
+                        <div className="admin-user-email">
+                          {u.role === "admin" ? "Administrador" : "Usuario"} · alta {formatRelativeTime(u.createdAt)}
+                        </div>
+                      </td>
+                      <td>
+                        {u.projectCount}
+                        <div className="admin-limit">
+                          {formatLimit(resolveQuota(u.maxProjects, settings.data.defaultMaxProjects), (n) => `de ${n}`)}
+                        </div>
+                      </td>
+                      <td>
+                        {formatMb(u.storageBytes)}
+                        <div className="admin-limit">
+                          {formatLimit(
+                            resolveQuota(u.maxStorageMb, settings.data.defaultMaxStorageMb),
+                            (mb) => `de ${formatMb(mb * BYTES_PER_MB)}`
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        {formatLimit(
+                          resolveQuota(u.maxConcurrentCompiles, settings.data.defaultMaxConcurrentCompiles),
+                          (n) => `${n} a la vez`
+                        )}
+                        <div className="admin-limit">
+                          {formatSeconds(u.maxCompileSeconds ?? settings.data.defaultMaxCompileSeconds)}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={u.disabledAt ? "admin-status disabled" : "admin-status"}>
+                          {u.disabledAt ? "Desactivada" : "Activa"}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="admin-user-actions">
+                          <button disabled={updateUser.isPending} onClick={() => setQuotaTarget(u)}>
+                            Cuotas
+                          </button>
+                          {u.disabledAt ? (
+                            <button disabled={updateUser.isPending} onClick={() => updateUser.mutate({ id: u.id, disabled: false })}>
+                              Reactivar
+                            </button>
+                          ) : (
+                            u.role !== "admin" && (
+                              <button disabled={updateUser.isPending} onClick={() => setDisableTarget(u)}>
+                                Desactivar
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </main>

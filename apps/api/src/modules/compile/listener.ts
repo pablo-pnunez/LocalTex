@@ -6,6 +6,7 @@ import { storage, storageKeyForCompiledPdf } from "../../storage/index.js";
 import { compileQueue, compileQueueEvents } from "./queue.js";
 import { cleanupWorkspace } from "./workspace.js";
 import { broadcastCompileEvent } from "./ws.js";
+import { saveThumbnail } from "./thumbnail.js";
 
 /**
  * apps/compiler no tiene acceso a la BD ni a apps/api (aislamiento de red),
@@ -46,6 +47,10 @@ async function handleCompleted(jobId: string, result: CompileJobResult) {
     const pdfBuffer = await readFile(join(workspacePath, result.pdfRelativePath));
     pdfStorageKey = storageKeyForCompiledPdf(jobId);
     await storage.saveFile(pdfStorageKey, pdfBuffer);
+  }
+  // Antes de marcar el job como terminado, para que el listado ya la encuentre.
+  if (result.success && result.thumbnailRelativePath && workspacePath) {
+    await saveThumbnail(jobId, workspacePath, result.thumbnailRelativePath);
   }
 
   const status = result.timedOut ? "timeout" : result.success ? "success" : "error";

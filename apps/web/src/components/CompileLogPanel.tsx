@@ -1,5 +1,7 @@
 import type { CompileLogEntry } from "@localtex/shared-types";
 
+const SEVERITY_LABEL: Record<CompileLogEntry["severity"], string> = { error: "Error", warning: "Aviso", info: "Info" };
+
 interface CompileLogPanelProps {
   log: CompileLogEntry[];
   /** Clic en una entrada con fichero y línea: salta a ese punto del editor. */
@@ -11,6 +13,7 @@ export function CompileLogPanel({ log, onSelect }: CompileLogPanelProps) {
 
   return (
     <div className="compile-log">
+      <h2 className="compile-log-title">Registro de compilación</h2>
       {log.map((entry, i) => {
         const jumpable = Boolean(onSelect && entry.file && entry.line);
         return (
@@ -25,6 +28,7 @@ export function CompileLogPanel({ log, onSelect }: CompileLogPanelProps) {
               onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && onSelect!(entry)
             })}
           >
+            <strong>{SEVERITY_LABEL[entry.severity]}</strong>
             {entry.file && (
               <span className="compile-log-location">
                 {entry.file}

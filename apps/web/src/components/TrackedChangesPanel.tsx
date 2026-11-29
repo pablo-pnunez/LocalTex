@@ -136,7 +136,7 @@ export function TrackedChangesPanel({ projectId, fileId, editorRef }: TrackedCha
             <div className="comment-meta">
               <span>{new Date(c.createdAt).toLocaleString()}</span>
             </div>
-            <div className="comment-actions">
+            <div className="comment-actions track-change-actions">
               <button onClick={() => accept.mutate(c)} disabled={accept.isPending || reject.isPending}>
                 Aceptar
               </button>

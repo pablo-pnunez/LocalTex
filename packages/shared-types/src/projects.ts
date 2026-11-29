@@ -24,7 +24,9 @@ export const projectSchema = z.object({
   ownerId: z.string().uuid(),
   compileEngine: z.enum(COMPILE_ENGINES),
   createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  updatedAt: z.string().datetime(),
+  /** Primera página de la última compilación correcta. Solo viene en el listado de proyectos. */
+  thumbnailUrl: z.string().nullable().optional()
 });
 export type Project = z.infer<typeof projectSchema>;
 

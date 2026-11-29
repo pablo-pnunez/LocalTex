@@ -25,7 +25,8 @@ import { WordCountModal } from "../components/WordCountModal.js";
 import { PromptDialog } from "../components/PromptDialog.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { IconRail, type RailPanel } from "../components/IconRail.js";
-import { AddIcon, NewFolderIcon, MoreIcon, ArrowLeftIcon, TerminalIcon, ListIcon, DownloadArrowIcon } from "../components/icons.js";
+import { AddIcon, NewFolderIcon, MoreIcon, PlayIcon, TerminalIcon, DownloadArrowIcon } from "../components/icons.js";
+import { ThemeToggle } from "../components/ThemeToggle.js";
 import { FOLDER_MARKER_FILENAME } from "../lib/file-tree.js";
 import { useAuthStore } from "../state/auth-store.js";
 
@@ -54,7 +55,8 @@ function logPathMatches(logPath: string, filePath: string): boolean {
 }
 
 const MIN_PREVIEW_WIDTH = 200; // debe coincidir con `.preview-column { min-width }` en styles.css
-const RAIL_WIDTH = 48;
+const RAIL_WIDTH = 76; // debe coincidir con `.icon-rail { width }` en styles.css
+const COMPILE_SHORTCUT = /Mac/.test(navigator.platform) ? "⌘ S" : "Ctrl S";
 const HANDLE_WIDTH = 5;
 
 // clamp() acepta max < min (viewport muy estrecho) y no rompe: en ese caso
@@ -165,7 +167,6 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   const [trackChangesEnabled, setTrackChangesEnabled] = useState(() => initialView.trackChanges ?? false);
   // Registro de compilación bajo la vista previa del PDF — botón en la barra
   // de herramientas del propio PdfPreview (ver más abajo).
-  const [showOutline, setShowOutline] = useState(() => initialView.showOutline ?? false);
   const [showLog, setShowLog] = useState(() => initialView.showLog ?? true);
   // Línea pendiente de aplicar tras una sincronización PDF→código que aterriza
   // en un fichero DISTINTO del abierto: hay que esperar a que el editor de
@@ -178,7 +179,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   const [pendingCommentDraft, setPendingCommentDraft] = useState<{ from: number; to: number } | null>(null);
   const autoCompiledRef = useRef(false);
 
-  const [sidePanelWidth, setSidePanelWidth] = useState(() => initialView.sidePanelWidth ?? 260);
+  const [sidePanelWidth, setSidePanelWidth] = useState(() => initialView.sidePanelWidth ?? 230);
   const [editorWidth, setEditorWidth] = useState(() => initialView.editorWidth ?? 640);
 
   // Guardado del estado de vista en el servidor (por usuario y proyecto). Los
@@ -222,7 +223,6 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
       lineWrap,
       syncScroll,
       trackChanges: trackChangesEnabled,
-      showOutline,
       showLog,
       showHiddenFiles,
       activePanel,
@@ -230,7 +230,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
       editorWidth
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queueViewState solo usa refs
-  }, [lineWrap, syncScroll, trackChangesEnabled, showOutline, showLog, showHiddenFiles, activePanel, sidePanelWidth, editorWidth]);
+  }, [lineWrap, syncScroll, trackChangesEnabled, showLog, showHiddenFiles, activePanel, sidePanelWidth, editorWidth]);
 
   // Anchos máximos dinámicos: sin esto, dos columnas de ancho fijo (panel
   // lateral + editor) más el mínimo de la vista previa pueden sumar más que
@@ -814,34 +814,17 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   }, [fileTreeMenuOpen]);
 
   const logErrorCount = compileJob?.log.filter((e) => e.severity === "error").length ?? 0;
-  const sidePanelExtras = (
-    <>
-      {showOutline && activeTab?.kind === "file" && isTextFile && selectedFileId && (
-        <OutlinePanel
-          key={selectedFileId}
-          editorRef={editorRef}
-          onGoToLine={(line) => editorRef.current?.scrollToLine(line)}
-        />
-      )}
-      <div className="panel-footer-bar">
-        <button
-          className={showOutline ? "footer-toggle-button active" : "footer-toggle-button"}
-          onClick={() => setShowOutline((v) => !v)}
-          title={showOutline ? "Ocultar el índice de secciones" : "Mostrar el índice de secciones"}
-        >
-          <ListIcon width={14} height={14} />
-          Índice
-        </button>
-      </div>
-    </>
-  );
 
   return (
     <div className="editor-layout">
       <header className="editor-header">
-        <Link to="/" className="back-button" title="Volver a Proyectos" aria-label="Volver a Proyectos">
-          <ArrowLeftIcon width={18} height={18} />
+        <Link to="/" className="editor-home" title="Volver a Proyectos" aria-label="Volver a Proyectos">
+          <span className="brand-mark">L</span>
+          <span>Proyectos</span>
         </Link>
+        <span className="editor-breadcrumb" aria-hidden="true">
+          /
+        </span>
         {editingProjectName ? (
           <input
             ref={projectNameInputRef}
@@ -860,17 +843,34 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
             }}
           />
         ) : (
-          <h1
-            className={canRenameProject ? "project-title-editable" : undefined}
-            onClick={canRenameProject ? startEditingProjectName : undefined}
-            title={canRenameProject ? "Cambiar el nombre del proyecto" : undefined}
-          >
-            {project?.name}
+          <h1>
+            {canRenameProject ? (
+              <button type="button" className="project-title-editable" onClick={startEditingProjectName} title="Cambiar el nombre del proyecto">
+                {project?.name}
+              </button>
+            ) : (
+              project?.name
+            )}
           </h1>
+        )}
+        {isTextFile && (
+          <span className={`sync-status sync-status-${syncStatus}`} role="status">
+            {SYNC_LABEL[syncStatus]}
+          </span>
         )}
         <div className="editor-actions">
           <OnlineUsers users={onlineUsers} />
-          <span className="save-status">{isTextFile ? SYNC_LABEL[syncStatus] : ""}</span>
+          <ThemeToggle />
+          <button
+            type="button"
+            className="primary-button compile-button"
+            onClick={() => startCompile.mutate()}
+            disabled={compiling || !mainFile || readOnly}
+          >
+            {compiling ? <span className="spinner" aria-hidden="true" /> : <PlayIcon width={14} height={14} />}
+            {compiling ? "Compilando…" : "Recompilar"}
+            <kbd aria-hidden="true">{COMPILE_SHORTCUT}</kbd>
+          </button>
         </div>
       </header>
 
@@ -952,7 +952,13 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
                 readOnly={readOnly}
               />
               </div>
-              {sidePanelExtras}
+              {activeTab?.kind === "file" && isTextFile && selectedFileId && (
+                <OutlinePanel
+                  key={selectedFileId}
+                  editorRef={editorRef}
+                  onGoToLine={(line) => editorRef.current?.scrollToLine(line)}
+                />
+              )}
             </aside>
             <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
           </>
@@ -971,7 +977,6 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
                 onExternalDraftConsumed={() => setPendingCommentDraft(null)}
               />
               </div>
-              {sidePanelExtras}
             </aside>
             <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
           </>
@@ -987,7 +992,6 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
                 onOpenDiff={({ fileId, from, to }) => openDiffTab(fileId, from, to, versionLabel(from), versionLabel(to))}
               />
               </div>
-              {sidePanelExtras}
             </aside>
             <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
           </>
@@ -999,7 +1003,6 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
               <div className="side-panel-body">
               <TrackedChangesPanel projectId={projectId} fileId={selectedFileId} editorRef={editorRef} />
               </div>
-              {sidePanelExtras}
             </aside>
             <ResizeHandle onDrag={(dx) => setSidePanelWidth((w) => clamp(w + dx, MIN_SIDE_PANEL, getMaxSidePanelWidth()))} />
           </>
@@ -1020,10 +1023,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
               editorRef={editorRef}
               disabled={readOnly || !selectedFileId}
               trackChangesEnabled={trackChangesEnabled}
-              onToggleTrackChanges={() => setTrackChangesEnabled((v) => !v)}
-              onCompile={() => startCompile.mutate()}
-              compiling={compiling}
-              compileDisabled={!mainFile || readOnly}
+              onTrackChangesChange={setTrackChangesEnabled}
             />
           )}
           {activeTab?.kind === "file" && isTextFile && (

@@ -15,6 +15,8 @@ export const projectsApi = {
   update: (id: string, input: UpdateProjectRequest): Promise<Project> =>
     apiRequest(`/projects/${id}`, { method: "PATCH", body: input }),
   remove: (id: string): Promise<void> => apiRequest(`/projects/${id}`, { method: "DELETE" }),
+  /** PNG de `Project.thumbnailUrl` (se pide así porque necesita la cabecera de sesión). */
+  thumbnailBlob: (thumbnailUrl: string): Promise<Blob> => apiRequest(thumbnailUrl),
   /** Todo el proyecto como .zip (Blob). */
   downloadZip: (id: string): Promise<Blob> => apiRequest(`/projects/${id}/download-zip`),
   members: (id: string): Promise<ProjectMember[]> => apiRequest(`/projects/${id}/members`),

@@ -5,7 +5,7 @@ import { TextLayer, type PageViewport, type PDFDocumentProxy, type PDFPageProxy,
 // El worker de pdf.js corre en un Worker aparte; Vite resuelve esta URL en build.
 import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { ProjectViewState } from "@localtex/shared-types";
-import { AddIcon, DownloadIcon, FitWidthIcon, MinusIcon } from "./icons.js";
+import { AddIcon, DownloadIcon, MinusIcon } from "./icons.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
@@ -48,12 +48,15 @@ const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 type ZoomMode = "fit-width" | number;
 
+/** Suma del relleno izquierdo y derecho de `.pdf-pages` en styles.css. */
+const PAGES_SIDE_PADDING = 16;
+
 /**
  * Vista previa del PDF renderizada con pdf.js (en vez del <iframe> nativo
  * anterior): imprescindible para la sincronización código↔PDF, ya que un
  * visor de PDF nativo del navegador es un documento aparte del que no se
  * pueden leer coordenadas de clic ni controlar el scroll con precisión.
- * Incluye su propia barra de herramientas (zoom, ajustar al ancho, página
+ * Incluye su propia barra de herramientas (zoom (con ajuste al ancho), página
  * actual, descargar) y una capa de texto invisible superpuesta a cada
  * <canvas> que permite seleccionar y copiar el texto del PDF.
  */
@@ -224,7 +227,7 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
     void (async () => {
       container.innerHTML = "";
       pageElsRef.current = [];
-      const availableWidth = container.clientWidth - 24;
+      const availableWidth = container.clientWidth - PAGES_SIDE_PADDING;
       let resolvedScale = FALLBACK_RENDER_SCALE;
       const slots: { n: number; page: PDFPageProxy; viewport: PageViewport; canvas: HTMLCanvasElement; textLayerDiv: HTMLDivElement }[] = [];
 
@@ -406,87 +409,73 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const zoomPercent = Math.round((zoomMode === "fit-width" ? effectiveZoom : zoomMode) * 100);
   const disabled = !blob || !!loadError;
 
   return (
     <div className="pdf-viewer">
       <div className="pdf-toolbar">
-        <button className="pdf-toolbar-button" onClick={() => zoomBy(-1)} disabled={disabled} title="Alejar">
-          <MinusIcon width={14} height={14} />
-        </button>
-        <select
-          className="pdf-zoom-select"
-          value={zoomMode === "fit-width" ? "fit-width" : String(zoomMode)}
-          onChange={(e) => setZoomMode(e.target.value === "fit-width" ? "fit-width" : Number(e.target.value))}
-          disabled={disabled}
-          title="Nivel de zoom"
-        >
-          <option value="fit-width">Ajustar al ancho</option>
-          {ZOOM_STEPS.map((s) => (
-            <option key={s} value={s}>
-              {Math.round(s * 100)}%
-            </option>
-          ))}
-        </select>
-        <button className="pdf-toolbar-button" onClick={() => zoomBy(1)} disabled={disabled} title="Acercar">
-          <AddIcon width={14} height={14} />
-        </button>
-        <button
-          className={zoomMode === "fit-width" ? "pdf-toolbar-button active" : "pdf-toolbar-button"}
-          onClick={() => setZoomMode("fit-width")}
-          disabled={disabled}
-          title="Ajustar al ancho de página"
-        >
-          <FitWidthIcon width={15} height={15} />
-        </button>
-        {zoomMode !== "fit-width" && <span className="pdf-zoom-readout">{zoomPercent}%</span>}
+        <div className="pdf-toolbar-group">
+          <button className="pdf-toolbar-button" onClick={() => zoomBy(-1)} disabled={disabled} title="Alejar" aria-label="Alejar">
+            <MinusIcon width={14} height={14} />
+          </button>
+          <select
+            className="pdf-zoom-select"
+            value={zoomMode === "fit-width" ? "fit-width" : String(zoomMode)}
+            onChange={(e) => setZoomMode(e.target.value === "fit-width" ? "fit-width" : Number(e.target.value))}
+            disabled={disabled}
+            title="Nivel de zoom"
+          >
+            <option value="fit-width">Al ancho</option>
+            {ZOOM_STEPS.map((s) => (
+              <option key={s} value={s}>
+                {Math.round(s * 100)}%
+              </option>
+            ))}
+          </select>
+          <button className="pdf-toolbar-button" onClick={() => zoomBy(1)} disabled={disabled} title="Acercar" aria-label="Acercar">
+            <AddIcon width={14} height={14} />
+          </button>
 
-        <div className="pdf-toolbar-divider" />
+        </div>
 
-        <button className="pdf-toolbar-button" onClick={() => goToPage(currentPage - 1)} disabled={disabled || currentPage <= 1} title="Página anterior">
-          ▲
-        </button>
-        <input
-          className="pdf-page-input"
-          type="text"
-          inputMode="numeric"
-          aria-label="Ir a la página"
-          title="Ir a la página"
-          value={pageDraft ?? (numPages > 0 ? String(currentPage) : "")}
-          disabled={disabled || numPages === 0}
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setPageDraft(e.target.value.replace(/\D/g, ""))}
-          onBlur={commitPageDraft}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            else if (e.key === "Escape") {
-              setPageDraft(null);
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <span className="pdf-page-indicator">/ {numPages > 0 ? numPages : "–"}</span>
-        <button
-          className="pdf-toolbar-button"
-          onClick={() => goToPage(currentPage + 1)}
-          disabled={disabled || currentPage >= numPages}
-          title="Página siguiente"
-        >
-          ▼
-        </button>
+        <div className="pdf-toolbar-group">
 
-        <div className="pdf-toolbar-spacer" />
+          <button className="pdf-toolbar-button" onClick={() => goToPage(currentPage - 1)} disabled={disabled || currentPage <= 1} title="Página anterior" aria-label="Página anterior">
+            ‹
+          </button>
+          <input
+            className="pdf-page-input"
+            type="text"
+            inputMode="numeric"
+            aria-label="Ir a la página"
+            title="Ir a la página"
+            value={pageDraft ?? (numPages > 0 ? String(currentPage) : "")}
+            disabled={disabled || numPages === 0}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setPageDraft(e.target.value.replace(/\D/g, ""))}
+            onBlur={commitPageDraft}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              else if (e.key === "Escape") {
+                setPageDraft(null);
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <span className="pdf-page-indicator">/ {numPages > 0 ? numPages : "–"}</span>
+          <button
+            className="pdf-toolbar-button"
+            onClick={() => goToPage(currentPage + 1)}
+            disabled={disabled || currentPage >= numPages}
+            title="Página siguiente" aria-label="Página siguiente"
+          >
+            ›
+          </button>
+        </div>
 
-        {compiling && (
-          <span className="compiling-pill" role="status">
-            <span className="spinner" aria-hidden="true" />
-            Compilando…
-          </span>
-        )}
-
-        <button className="pdf-toolbar-button" onClick={handleDownload} disabled={disabled} title="Descargar PDF">
-          <DownloadIcon width={16} height={16} />
+        <button className="pdf-download-button" onClick={handleDownload} disabled={disabled} title="Descargar PDF" aria-label="Descargar PDF">
+          <DownloadIcon width={15} height={15} />
+          PDF
         </button>
       </div>
 

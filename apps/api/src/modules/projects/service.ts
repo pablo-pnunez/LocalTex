@@ -10,6 +10,7 @@ import type {
   UpdateProjectRequest
 } from "@localtex/shared-types";
 import { AppError } from "../../errors.js";
+import { storage, storageKeyForThumbnail } from "../../storage/index.js";
 import { instantiateTemplate, templateSizeBytes } from "../templates/service.js";
 import { assertProjectSlot, assertStorage, withOwnerLock } from "../quotas/service.js";
 
@@ -40,10 +41,26 @@ function toProject(p: {
 export async function listProjectsForUser(userId: string): Promise<Project[]> {
   const memberships = await prisma.projectMember.findMany({
     where: { userId, status: "active" },
-    include: { project: true },
+    include: {
+      project: {
+        include: {
+          compileJobs: { where: { status: "success" }, orderBy: { finishedAt: "desc" }, take: 1, select: { id: true } }
+        }
+      }
+    },
     orderBy: { project: { updatedAt: "desc" } }
   });
-  return memberships.map((m) => toProject(m.project));
+  return Promise.all(
+    memberships.map(async ({ project }) => ({
+      ...toProject(project),
+      thumbnailUrl: await thumbnailUrl(project.id, project.compileJobs[0]?.id)
+    }))
+  );
+}
+
+async function thumbnailUrl(projectId: string, jobId: string | undefined): Promise<string | null> {
+  if (!jobId || !(await storage.exists(storageKeyForThumbnail(jobId)))) return null;
+  return `/projects/${projectId}/compile/${jobId}/thumbnail`;
 }
 
 export async function createProject(userId: string, input: CreateProjectRequest): Promise<Project> {

@@ -58,7 +58,7 @@ export function OutlinePanel({ editorRef, onGoToLine }: OutlinePanelProps) {
         <ul>
           {entries.map((e) => (
             <li key={`${e.line}-${e.title}`}>
-              <button className="outline-entry" style={{ paddingLeft: `${0.5 + (e.level - minLevel) * 0.8}rem` }} onClick={() => onGoToLine(e.line)} title={e.title}>
+              <button className="outline-entry" style={{ paddingLeft: `${0.375 + (e.level - minLevel) * 0.8}rem` }} onClick={() => onGoToLine(e.line)} title={e.title}>
                 {e.title}
               </button>
             </li>

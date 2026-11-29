@@ -16,7 +16,7 @@ import {
 import { authenticate } from "../../plugins/authenticate.js";
 import { requireProjectEditor, requireProjectMember } from "../../plugins/project-access.js";
 import { AppError } from "../../errors.js";
-import { storage } from "../../storage/index.js";
+import { storage, storageKeyForThumbnail } from "../../storage/index.js";
 import { compileQueue } from "./queue.js";
 import { synctexQueue, synctexQueueEvents } from "./synctex-queue.js";
 import { wordcountQueue, wordcountQueueEvents } from "./wordcount-queue.js";
@@ -70,6 +70,17 @@ export async function compileRoutes(app: FastifyInstance) {
     const pdf = await storage.getFile(job.pdfStorageKey);
     reply.header("Content-Type", "application/pdf");
     return reply.send(pdf);
+  });
+
+  app.get("/projects/:id/compile/:jobId/thumbnail", { preHandler: requireProjectMember }, async (req: any, reply) => {
+    const job = await prisma.compileJob.findFirst({ where: { id: req.params.jobId, projectId: req.params.id } });
+    const key = job && storageKeyForThumbnail(job.id);
+    if (!key || !(await storage.exists(key))) throw new AppError("La miniatura no está disponible", 404);
+
+    reply.header("Content-Type", "image/png");
+    // La de un job concreto no cambia nunca; "private" porque requiere sesión.
+    reply.header("Cache-Control", "private, max-age=31536000, immutable");
+    return reply.send(await storage.getFile(key));
   });
 
   app.get("/projects/:id/compile/:jobId/log", { preHandler: requireProjectMember }, async (req: any) => {

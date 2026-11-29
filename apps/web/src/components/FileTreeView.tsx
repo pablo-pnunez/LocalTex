@@ -1,15 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
-import type { FileType, ProjectFile } from "@localtex/shared-types";
+import type { ProjectFile } from "@localtex/shared-types";
 import { buildFileTree, isHiddenFile, type FileTreeNode } from "../lib/file-tree.js";
-import { PencilIcon, TrashIcon, FolderGlyph, FileGlyph, StarOutlineIcon, UnwrapIcon, MoreIcon, DownloadArrowIcon } from "./icons.js";
-
-const FILE_TYPE_COLOR: Record<FileType, string> = {
-  tex: "#2f7de1",
-  bib: "#8a94a6",
-  image: "#c2559c",
-  pdf: "#d9483d",
-  other: "#8a94a6"
-};
+import { PencilIcon, TrashIcon, FolderGlyph, FileGlyph, ChevronIcon, StarOutlineIcon, UnwrapIcon, MoreIcon, DownloadArrowIcon } from "./icons.js";
 
 export interface RenameTarget {
   kind: "file" | "folder";
@@ -105,7 +97,8 @@ export function FileTreeView({
   }
 
   function renderNode(node: FileTreeNode, depth: number) {
-    const indent = { paddingLeft: `${depth * 14 + 10}px` };
+    // 6px de base: alinea la fila con el título del panel (ver .file-tree en styles.css).
+    const indent = { paddingLeft: `${depth * 14 + 6}px` };
 
     if (node.type === "file") {
       return (
@@ -116,9 +109,13 @@ export function FileTreeView({
             onClick={() => onSelectFile(node.file!.id)}
           >
             <span className="folder-caret" aria-hidden="true" />
-            <FileGlyph color={FILE_TYPE_COLOR[node.file!.type]} className="file-icon" />
+            <FileGlyph type={node.file!.type} className={`file-icon file-icon-${node.file!.type}`} aria-hidden="true" />
             <span className="file-item-label">{node.name}</span>
-            {node.file!.isMainFile && <span title="Fichero principal">★</span>}
+            {node.file!.isMainFile && (
+              <span className="file-main-mark" title="Fichero principal" role="img" aria-label="Fichero principal">
+                <StarOutlineIcon width={13} height={13} fill="currentColor" aria-hidden="true" />
+              </span>
+            )}
           </button>
           <span className={openMenu === node.path ? "row-actions open" : "row-actions"}>
             <div className="row-menu">
@@ -198,8 +195,10 @@ export function FileTreeView({
           onClick={() => toggleCollapse(node.path)}
           {...makeDropHandlers(node.path, node.path)}
         >
-          <span className="folder-caret">{isCollapsed ? "▸" : "▾"}</span>
-          <FolderGlyph className="file-icon" />
+          <span className={isCollapsed ? "folder-caret" : "folder-caret open"} aria-hidden="true">
+            <ChevronIcon />
+          </span>
+          <FolderGlyph open={!isCollapsed} className="file-icon" aria-hidden="true" />
           <span className="file-item-label">{node.name}</span>
         </button>
         {!readOnly && (

@@ -10,7 +10,8 @@ import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { basicSetup } from "codemirror";
 import { indentWithTab } from "@codemirror/commands";
 import { latexAutocompletion } from "../lib/latex-completion.js";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { editorTheme } from "../lib/editor-theme.js";
+import { useThemeStore } from "../lib/theme.js";
 import { yCollab, yUndoManagerKeymap, ySyncAnnotation } from "y-codemirror.next";
 import {
   yjsDocName,
@@ -275,6 +276,8 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
     // fichero, aunque el rol real ya hubiera llegado.
     const lineWrapCompartmentRef = useRef(new Compartment());
     const editableCompartmentRef = useRef(new Compartment());
+    const themeCompartmentRef = useRef(new Compartment());
+    const theme = useThemeStore((s) => s.theme);
     // Refs para leer siempre la última versión de props/estado desde dentro
     // de manejadores nativos de CodeMirror registrados una sola vez al montar
     // (evita cerrar sobre versiones obsoletas si el prop cambia de identidad).
@@ -670,7 +673,7 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
           // basicSetup no enlaza Tab por accesibilidad; Tab/Shift+Tab indentan y
           // desindentan (la selección completa si hay varias líneas).
           keymap.of([indentWithTab]),
-          oneDark,
+          themeCompartmentRef.current.of(editorTheme(useThemeStore.getState().theme)),
           StreamLanguage.define(stex),
           latexAutocompletion,
           lineWrapCompartmentRef.current.of(lineWrap ? EditorView.lineWrapping : []),
@@ -866,6 +869,12 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
         effects: editableCompartmentRef.current.reconfigure(EditorView.editable.of(!readOnly))
       });
     }, [readOnly]);
+
+    useEffect(() => {
+      viewRef.current?.dispatch({
+        effects: themeCompartmentRef.current.reconfigure(editorTheme(theme))
+      });
+    }, [theme]);
 
     useEffect(() => {
       recomputeCommentLinesRef.current();

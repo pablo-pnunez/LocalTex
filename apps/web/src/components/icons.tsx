@@ -1,6 +1,7 @@
 // Iconos de línea minimalistas (sin depender de una librería de iconos externa),
 // usados en la barra vertical del editor y otros controles.
 import type { SVGProps } from "react";
+import type { FileType } from "@localtex/shared-types";
 
 function Icon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -163,18 +164,6 @@ export function MinusIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Flechas horizontales apuntando hacia fuera — "ajustar la página al ancho disponible". */
-export function FitWidthIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <path d="M3 12h4m0 0-2-2m2 2-2 2" />
-      <path d="M21 12h-4m0 0 2-2m-2 2 2 2" />
-      <path d="M8 5v14" />
-      <path d="M16 5v14" />
-    </Icon>
-  );
-}
-
 /** Consola/terminal — botón de mostrar/ocultar el registro de compilación. */
 export function TerminalIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -182,16 +171,6 @@ export function TerminalIcon(props: SVGProps<SVGSVGElement>) {
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="m7 9 3 3-3 3" />
       <path d="M13 15h4" />
-    </Icon>
-  );
-}
-
-/** Flecha apuntando a la izquierda — botón de "volver" (p. ej. al listado de proyectos). */
-export function ArrowLeftIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <path d="M19 12H5" />
-      <path d="m11 6-6 6 6 6" />
     </Icon>
   );
 }
@@ -204,35 +183,86 @@ export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Icono de carpeta relleno, color ámbar (como en Overleaf / la mayoría de exploradores de ficheros). */
-export function FolderGlyph(props: SVGProps<SVGSVGElement>) {
+/** Carpeta de línea, abierta o cerrada, del mismo trazo que el resto de iconos. */
+export function FolderGlyph({ open, ...props }: SVGProps<SVGSVGElement> & { open?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} {...props}>
-      <path
-        d="M3 6a1 1 0 0 1 1-1h5.4l1.6 2H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"
-        fill="#f2b544"
-      />
-    </svg>
+    <Icon width={16} height={16} {...props}>
+      {open ? (
+        <>
+          <path d="M3 17V6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h7.4A1.5 1.5 0 0 1 20 8.7V10" />
+          <path d="M3 17.5 5.6 11A1.5 1.5 0 0 1 7 10h13.2a1 1 0 0 1 .95 1.32L19 18a1.5 1.5 0 0 1-1.4 1H4.5A1.5 1.5 0 0 1 3 17.5Z" />
+        </>
+      ) : (
+        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v8.800a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z" />
+      )}
+    </Icon>
   );
 }
 
-/** Icono de documento con la esquina doblada, coloreado según el tipo de fichero. */
-export function FileGlyph({ color, ...props }: SVGProps<SVGSVGElement> & { color: string }) {
+const DOCUMENT = "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM14 3v5h5";
+
+/** Trazo de cada tipo de fichero: se distinguen por la forma, no solo por el color. */
+const FILE_SHAPES: Record<FileType, string> = {
+  tex: `${DOCUMENT}M9 12.5h6M12 12.5V18`,
+  pdf: `${DOCUMENT}M9.5 18v-6h2a1.75 1.75 0 0 1 0 3.5h-2`,
+  bib: "M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2ZM5 20a2 2 0 0 0 2 1h12v-3M9 8h6",
+  image: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8.5 8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM21 15.5 16.5 11 7.5 20",
+  other: DOCUMENT
+};
+
+export function FileGlyph({ type, ...props }: SVGProps<SVGSVGElement> & { type: FileType }) {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} {...props}>
-      <path d="M6 2h7l5 5v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" fill={color} />
-      <path d="M13 2v5h5Z" fill="white" fillOpacity={0.6} />
-    </svg>
+    <Icon width={16} height={16} {...props}>
+      <path d={FILE_SHAPES[type]} />
+    </Icon>
   );
 }
 
-/** Lista con sangría — botón de mostrar/ocultar el índice de secciones. */
-export function ListIcon(props: SVGProps<SVGSVGElement>) {
+export function ChevronIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon width={14} height={14} {...props}>
+      <path d="m9 6 6 6-6 6" />
+    </Icon>
+  );
+}
+
+export function SunIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
-      <path d="M4 6h16" />
-      <path d="M8 12h12" />
-      <path d="M12 18h8" />
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </Icon>
+  );
+}
+
+export function MoonIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+    </Icon>
+  );
+}
+
+export function PlayIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M7 4l13 8-13 8z" fill="currentColor" />
+    </Icon>
+  );
+}
+
+export function BulletListIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon width={16} height={16} {...props}>
+      <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+    </Icon>
+  );
+}
+
+export function NumberedListIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon width={16} height={16} {...props}>
+      <path d="M10 6h10M10 12h10M10 18h10M4 4.5 5.5 4v5M3.5 15.5c.3-1.8 3-1.8 3 0 0 1.3-3 2.4-3 4h3" />
     </Icon>
   );
 }

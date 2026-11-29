@@ -1,14 +1,12 @@
 import { useState, type RefObject } from "react";
 import type { CollaborativeEditorHandle } from "./CollaborativeEditor.js";
+import { BulletListIcon, NumberedListIcon } from "./icons.js";
 
 interface EditorToolbarProps {
   editorRef: RefObject<CollaborativeEditorHandle>;
   disabled?: boolean;
   trackChangesEnabled: boolean;
-  onToggleTrackChanges: () => void;
-  onCompile: () => void;
-  compiling: boolean;
-  compileDisabled: boolean;
+  onTrackChangesChange: (enabled: boolean) => void;
 }
 
 const SYMBOLS: { label: string; insert: string }[] = [
@@ -31,10 +29,7 @@ export function EditorToolbar({
   editorRef,
   disabled,
   trackChangesEnabled,
-  onToggleTrackChanges,
-  onCompile,
-  compiling,
-  compileDisabled
+  onTrackChangesChange
 }: EditorToolbarProps) {
   const [symbolsOpen, setSymbolsOpen] = useState(false);
 
@@ -47,90 +42,96 @@ export function EditorToolbar({
   }
 
   return (
-    <div className="editor-toolbar" aria-disabled={disabled}>
-      <button disabled={disabled} title="Negrita" onClick={() => wrap("\\textbf{", "}")}>
-        <strong>B</strong>
-      </button>
-      <button disabled={disabled} title="Cursiva" onClick={() => wrap("\\textit{", "}")}>
-        <em>I</em>
-      </button>
-      <button disabled={disabled} title="Subrayado" onClick={() => wrap("\\underline{", "}")}>
-        <span style={{ textDecoration: "underline" }}>U</span>
-      </button>
-
-      <span className="toolbar-divider" />
-
-      <button disabled={disabled} title="Sección" onClick={() => wrap("\\section{", "}")}>
-        Sec
-      </button>
-      <button disabled={disabled} title="Subsección" onClick={() => wrap("\\subsection{", "}")}>
-        Sub
-      </button>
-
-      <span className="toolbar-divider" />
-
-      <button
-        disabled={disabled}
-        title="Lista con viñetas"
-        onClick={() => insertBlock("\\begin{itemize}\n  \\item \n\\end{itemize}", 22)}
-      >
-        • Lista
-      </button>
-      <button
-        disabled={disabled}
-        title="Lista numerada"
-        onClick={() => insertBlock("\\begin{enumerate}\n  \\item \n\\end{enumerate}", 25)}
-      >
-        1. Lista
-      </button>
-
-      <span className="toolbar-divider" />
-
-      <button disabled={disabled} title="Matemáticas en línea" onClick={() => wrap("$", "$")}>
-        $x$
-      </button>
-      <button disabled={disabled} title="Matemáticas en bloque" onClick={() => wrap("\\[\n  ", "\n\\]")}>
-        ∑
-      </button>
-
-      <span className="toolbar-divider" />
-
-      <div className="toolbar-symbols">
-        <button disabled={disabled} title="Símbolos" onClick={() => setSymbolsOpen((v) => !v)}>
-          Ω ▾
+    <>
+      <div className="editor-toolbar" aria-disabled={disabled}>
+        <button disabled={disabled} title="Negrita" aria-label="Negrita" onClick={() => wrap("\\textbf{", "}")}>
+          <strong>B</strong>
         </button>
-        {symbolsOpen && !disabled && (
-          <div className="symbols-dropdown">
-            {SYMBOLS.map((s) => (
-              <button
-                key={s.insert}
-                title={s.insert}
-                onClick={() => {
-                  insertBlock(s.insert, s.insert.length);
-                  setSymbolsOpen(false);
-                }}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+        <button disabled={disabled} title="Cursiva" aria-label="Cursiva" onClick={() => wrap("\\textit{", "}")}>
+          <em>I</em>
+        </button>
+        <button disabled={disabled} title="Subrayado" aria-label="Subrayado" onClick={() => wrap("\\underline{", "}")}>
+          <span style={{ textDecoration: "underline" }}>U</span>
+        </button>
 
-      <div className="editor-toolbar-actions">
+        <span className="toolbar-divider" />
+
+        <button disabled={disabled} title="Sección" aria-label="Sección" onClick={() => wrap("\\section{", "}")}>
+          Sec
+        </button>
+        <button disabled={disabled} title="Subsección" aria-label="Subsección" onClick={() => wrap("\\subsection{", "}")}>
+          Sub
+        </button>
+
+        <span className="toolbar-divider" />
+
         <button
-          className={trackChangesEnabled ? "toggle-button active" : "toggle-button"}
-          onClick={onToggleTrackChanges}
-          title="Los cambios se marcan como sugerencias (insertar subrayado, borrar tachado) en vez de aplicarse directamente"
+          disabled={disabled}
+          title="Lista con viñetas" aria-label="Lista con viñetas"
+          onClick={() => insertBlock("\\begin{itemize}\n  \\item \n\\end{itemize}", 22)}
         >
-          {trackChangesEnabled && <span className="review-dot" aria-hidden="true" />}
-          Modo revisión
+          <BulletListIcon aria-hidden="true" />
         </button>
-        <button className="primary-button" onClick={onCompile} disabled={compiling || compileDisabled}>
-          {compiling && <span className="spinner" aria-hidden="true" />}
-          {compiling ? "Compilando…" : "Recompilar"}
+        <button
+          disabled={disabled}
+          title="Lista numerada" aria-label="Lista numerada"
+          onClick={() => insertBlock("\\begin{enumerate}\n  \\item \n\\end{enumerate}", 25)}
+        >
+          <NumberedListIcon aria-hidden="true" />
         </button>
+
+        <span className="toolbar-divider" />
+
+        <button disabled={disabled} title="Matemáticas en línea" aria-label="Matemáticas en línea" onClick={() => wrap("$", "$")}>
+          $x$
+        </button>
+        <button disabled={disabled} title="Matemáticas en bloque" aria-label="Matemáticas en bloque" onClick={() => wrap("\\[\n  ", "\n\\]")}>
+          ∑
+        </button>
+
+        <span className="toolbar-divider" />
+
+        <div className="toolbar-symbols">
+          <button disabled={disabled} title="Símbolos" aria-label="Símbolos" onClick={() => setSymbolsOpen((v) => !v)}>
+            Ω ▾
+          </button>
+          {symbolsOpen && !disabled && (
+            <div className="symbols-dropdown">
+              {SYMBOLS.map((s) => (
+                <button
+                  key={s.insert}
+                  title={s.insert}
+                  onClick={() => {
+                    insertBlock(s.insert, s.insert.length);
+                    setSymbolsOpen(false);
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="editor-mode" role="group" aria-label="Modo de edición">
+          <button type="button" aria-pressed={!trackChangesEnabled} onClick={() => onTrackChangesChange(false)}>
+            Editar
+          </button>
+          <button
+            type="button"
+            aria-pressed={trackChangesEnabled}
+            onClick={() => onTrackChangesChange(true)}
+            title="Los cambios se marcan como sugerencias (insertar subrayado, borrar tachado) en vez de aplicarse directamente"
+          >
+            Revisar
+          </button>
+        </div>
       </div>
-    </div>
+      {trackChangesEnabled && (
+        <p className="review-banner" role="status">
+          Modo revisión: tus cambios se guardan como sugerencias.
+        </p>
+      )}
+    </>
   );
 }
