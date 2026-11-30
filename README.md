@@ -186,11 +186,3 @@ pnpm admin:storage-orphans --quarantine   # mueve los huérfanos a _quarantine/<
 ```
 
 Antes de apartar nada, haz copia de seguridad del volumen `project-files` y de la base de datos. El script nunca borra: `--restore <fecha>` devuelve un lote a su sitio y, al terminar `--quarantine`, se indica cómo eliminarlo a mano. Si restauras una copia antigua de la base de datos, no ejecutes la limpieza: el contenido más reciente parecería huérfano.
-
-## Estado del proyecto
-
-- ✅ **Fase 0 — scaffolding**: monorepo, Docker Compose, healthchecks.
-- ✅ **Fase 1 — MVP**: auth (login/refresh/logout), CRUD de proyectos y miembros/invitaciones, CRUD de ficheros (con subida de binarios), compilación LaTeX real (cola BullMQ + worker `latexmk` aislado + canal WS de estado) y vista previa de PDF. Verificado de extremo a extremo tanto por API como desde el navegador.
-- ✅ **Fase 2 — Colaboración en tiempo real**: edición colaborativa con Yjs + Hocuspocus (autenticación por proyecto y rol en el propio handshake, viewers en modo solo-lectura a nivel de protocolo), cursores en vivo vía awareness, deshacer/rehacer colaborativo, y comentarios anclados con posiciones relativas de Yjs (sobreviven a ediciones concurrentes). La compilación ahora lee el contenido en vivo de los documentos Yjs. Verificado con dos usuarios simultáneos editando el mismo fichero.
-- ✅ **Fase 3 — Historial de versiones y plantillas**: snapshots automáticos (barrido periódico sobre los Y.Doc modificados) + versiones manuales con nombre + diff (`diff-match-patch`) + restaurar de forma no destructiva (el restore crea una nueva versión, nunca borra historial). 4 plantillas (artículo, tesis multi-fichero, CV, presentación Beamer) con galería en el dashboard y flujo "crear proyecto desde plantilla". Verificado de extremo a extremo por API y en el navegador.
-- ✅ **Fase 4 — Pulido**: modal de ajustes del proyecto (renombrar, borrar con confirmación, listar/gestionar miembros y sus roles, generar enlaces de invitación con "Copiar"), flujo de aceptar invitación (`/join/:token`, con redirección al login preservando el destino), y sustitución de `window.prompt`/`confirm`/`alert` por diálogos propios en toda la app. Verificado en el navegador.
