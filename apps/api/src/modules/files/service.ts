@@ -3,7 +3,7 @@ import type { CreateFileRequest, FileType, ProjectFile, UpdateFileRequest } from
 import { AppError } from "../../errors.js";
 import { storage, storageKeyForProjectFile, storageKeyForVersionSnapshot } from "../../storage/index.js";
 import { deleteStoredFiles } from "../../storage/cleanup.js";
-import { readYjsDocumentText, seedYjsDocument } from "./yjs-sync.js";
+import { normalizeLineEndings, readYjsDocumentText, seedYjsDocument } from "./yjs-sync.js";
 import { assertStorage, withProjectOwnerLock } from "../quotas/service.js";
 
 export class FileError extends AppError {
@@ -102,27 +102,36 @@ async function createFileLocked(ownerId: string, projectId: string, input: Creat
   return toProjectFile(updated);
 }
 
+/** Texto de una subida, o null si no es UTF-8 válido (abrirlo en el editor lo estropearía). */
+function decodeUtf8(content: Buffer): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(content);
+  } catch {
+    return null;
+  }
+}
+
 export async function createFileFromUpload(
   projectId: string,
   path: string,
   content: Buffer,
   overwrite = false
 ): Promise<ProjectFile> {
-  // tex/bib requieren sembrar su Y.Doc para ser editables colaborativamente
-  // (ver createFile/seedYjsDocument, que aquí no se llama) — una subida
-  // suelta de un .tex/.bib se clasifica como "other" en vez de quedar como
-  // un fichero de texto fantasma, sin contenido, en el editor colaborativo.
+  // Un .tex/.bib en otra codificación (p.ej. Latin-1) se guarda tal cual, como "other".
   const inferredType = inferFileType(path);
-  const type: FileType = inferredType === "tex" || inferredType === "bib" ? "other" : inferredType;
+  const text = inferredType === "tex" || inferredType === "bib" ? decodeUtf8(content) : null;
+  const isText = text !== null;
+  const type: FileType = !isText && (inferredType === "tex" || inferredType === "bib") ? "other" : inferredType;
+  const data = isText ? Buffer.from(normalizeLineEndings(text)) : content;
 
   return withProjectOwnerLock(projectId, async (ownerId) => {
     const existing = await prisma.projectFile.findUnique({ where: { projectId_path: { projectId, path } } });
     if (existing && !overwrite) throw new FileError("Ya existe un fichero con esa ruta", 409);
     if (existing && (existing.type === "tex" || existing.type === "bib")) {
-      return updateFileLocked(ownerId, projectId, existing.id, { content: content.toString("utf8") });
+      return updateFileLocked(ownerId, projectId, existing.id, { content: data.toString("utf8") });
     }
-    await assertStorage(ownerId, content.byteLength - (existing?.sizeBytes ?? 0));
-    return writeUpload(projectId, path, type, content, existing);
+    await assertStorage(ownerId, data.byteLength - (existing?.sizeBytes ?? 0));
+    return writeUpload(projectId, path, type, data, existing);
   });
 }
 
@@ -133,11 +142,16 @@ async function writeUpload(
   content: Buffer,
   existing: { id: string; storageKey: string } | null
 ): Promise<ProjectFile> {
+  // Los .tex/.bib se editan sobre su Y.Doc: sin sembrarlo se abrirían vacíos.
+  const isText = type === "tex" || type === "bib";
+
   if (existing) {
     await storage.saveFile(existing.storageKey, content);
+    if (isText) await seedYjsDocument(projectId, existing.id, content.toString("utf8"));
     const replaced = await prisma.projectFile.update({
       where: { id: existing.id },
-      data: { sizeBytes: content.byteLength }
+      // El tipo puede cambiar: un .tex subido antes como "other" pasa a ser editable.
+      data: { type, sizeBytes: content.byteLength }
     });
     return toProjectFile(replaced);
   }
@@ -148,6 +162,7 @@ async function writeUpload(
 
   const storageKey = storageKeyForProjectFile(projectId, file.id);
   await storage.saveFile(storageKey, content);
+  if (isText) await seedYjsDocument(projectId, file.id, content.toString("utf8"));
   const updated = await prisma.projectFile.update({ where: { id: file.id }, data: { storageKey } });
 
   return toProjectFile(updated);

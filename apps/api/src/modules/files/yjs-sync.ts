@@ -3,6 +3,14 @@ import { prisma } from "@localtex/db";
 import { yjsDocName, YJS_TEXT_FIELD } from "@localtex/shared-types";
 
 /**
+ * El editor (CodeMirror) cuenta "\r\n" como un solo carácter y el Y.Doc como
+ * dos: con finales de línea de Windows las posiciones se desajustan al editar.
+ */
+export function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/**
  * apps/api nunca mantiene una sesión Yjs en vivo (eso es cosa de
  * apps/collab) — solo lee/escribe el estado binario persistido en
  * `yjs_documents` de forma puntual, para dos casos:
@@ -15,7 +23,7 @@ import { yjsDocName, YJS_TEXT_FIELD } from "@localtex/shared-types";
  */
 export async function seedYjsDocument(projectId: string, fileId: string, initialText: string): Promise<void> {
   const doc = new Y.Doc();
-  doc.getText(YJS_TEXT_FIELD).insert(0, initialText);
+  doc.getText(YJS_TEXT_FIELD).insert(0, normalizeLineEndings(initialText));
   const state = Buffer.from(Y.encodeStateAsUpdate(doc));
 
   await prisma.yjsDocument.upsert({
