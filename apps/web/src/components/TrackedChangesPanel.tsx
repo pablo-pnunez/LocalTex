@@ -113,17 +113,18 @@ export function TrackedChangesPanel({ projectId, fileId, editorRef }: TrackedCha
     <div className="comments-panel">
       <div className="comments-panel-header">
         <h3>Revisión</h3>
-        {pending.length > 1 && (
-          <div className="track-changes-bulk-actions">
-            <button className="panel-action-button" onClick={() => void acceptAll()}>
-              Aceptar todo
-            </button>
-            <button className="panel-action-button" onClick={() => void rejectAll()}>
-              Rechazar todo
-            </button>
-          </div>
-        )}
       </div>
+
+      {pending.length > 1 && (
+        <div className="track-changes-bulk-actions">
+          <button className="panel-action-button" onClick={() => void acceptAll()}>
+            Aceptar todo
+          </button>
+          <button className="panel-action-button" onClick={() => void rejectAll()}>
+            Rechazar todo
+          </button>
+        </div>
+      )}
 
       <ul className="comment-list">
         {pending.map((c) => (

@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/** Variable opcional: en el `.env` una línea `CLAVE=` llega como cadena vacía, que cuenta como ausente. */
+const optionalVar = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+
 /**
  * Validación de variables de entorno al arrancar. Falla rápido y con un
  * mensaje claro si falta algo, en vez de fallar más tarde de forma opaca.
@@ -14,10 +18,10 @@ const envSchema = z.object({
   JWT_ACCESS_TTL: z.string().default("15m"),
   JWT_REFRESH_TTL: z.string().default("30d"),
   // Keycloak (OIDC). Opcionales: si falta alguna, el login por Keycloak queda deshabilitado.
-  KEYCLOAK_ISSUER: z.string().url().optional(),
-  KEYCLOAK_CLIENT_ID: z.string().min(1).optional(),
-  KEYCLOAK_CLIENT_SECRET: z.string().min(1).optional(),
-  OIDC_REDIRECT_URI: z.string().url().optional(),
+  KEYCLOAK_ISSUER: optionalVar(z.string().url()),
+  KEYCLOAK_CLIENT_ID: optionalVar(z.string()),
+  KEYCLOAK_CLIENT_SECRET: optionalVar(z.string()),
+  OIDC_REDIRECT_URI: optionalVar(z.string().url()),
   // Solo para desarrollo: permite un issuer http:// (Keycloak sin TLS). Por defecto desactivado.
   OIDC_ALLOW_INSECURE_HTTP: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   WEB_URL: z.string().url().default("http://localhost:5173"),

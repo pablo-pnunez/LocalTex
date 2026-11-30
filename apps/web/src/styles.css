@@ -1927,14 +1927,18 @@ body.resizing-columns iframe {
   font-size: 0.85rem;
 }
 /* Panel de revisión ("modo revisión" — ver TrackedChangesPanel.tsx) */
+/* Fila propia bajo la cabecera: junto al título no caben en un panel estrecho. */
 .track-changes-bulk-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
   flex-shrink: 0;
+  margin-bottom: var(--panel-gutter);
 }
 .track-changes-bulk-actions button {
+  flex: 1 0 auto;
   font-size: 0.72rem;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.3rem;
 }
 .track-change-text {
   margin: 0.3rem 0;
