@@ -1,6 +1,42 @@
-# LocalTex
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/comando/logo-oscuro.svg">
+    <img src="branding/comando/logo-claro.svg" alt="LocalTex" width="360">
+  </picture>
+</h1>
 
-Alternativa open-source y autoalojable a [Overleaf](https://www.overleaf.com/about/features-overview): compilación de LaTeX, proyectos, plantillas, control de cambios, comentarios y colaboración en tiempo real con múltiples usuarios — desplegable localmente con Docker Compose.
+<p align="center">
+  Alternativa open-source y autoalojable a <a href="https://www.overleaf.com/about/features-overview">Overleaf</a>:<br>
+  escribe LaTeX en equipo, desde el navegador y en tu propio servidor, con Docker Compose.
+</p>
+
+![Editor de LocalTex en tema claro: un comentario, el cursor de otra persona en el código y la vista previa del PDF](docs/capturas/editor-claro.png)
+
+## Características
+
+- **Colaboración en tiempo real** con cursores en vivo y comentarios anclados al texto.
+- **Modo revisión**: los cambios se guardan como sugerencias que se aceptan o rechazan.
+- **Compilación** con pdfLaTeX, XeLaTeX o LuaLaTeX en un contenedor aislado, con vista previa del PDF.
+- **SyncTeX** en los dos sentidos (Ctrl/Cmd + clic en el código, Ctrl/Cmd + doble clic en el PDF) y recuento de palabras.
+- **Historial de versiones** automático y manual, con comparación y restauración.
+- **Proyectos** con miniaturas, búsqueda y filtros, 4 plantillas (artículo, tesis, presentación y currículum) e importación y descarga en ZIP.
+- **Permisos por proyecto** (propietario, editor y lector) con enlaces de invitación.
+- **Administración** de cuentas y cuotas; acceso con contraseña o, si se configura, con Keycloak.
+- **Tema claro y oscuro**.
+
+## Capturas
+
+### Proyectos
+
+![Página de proyectos: botones de plantillas, importación de ZIP y miniaturas de cada documento](docs/capturas/proyectos.png)
+
+### Revisión de cambios (tema oscuro)
+
+![Editor en modo revisión con dos sugerencias pendientes de aceptar o rechazar](docs/capturas/editor-oscuro.png)
+
+### Administración
+
+![Página de administración con las cuotas por defecto y la lista de usuarios](docs/capturas/administracion.png)
 
 ## Arquitectura
 
@@ -23,23 +59,36 @@ Monorepo pnpm + Turborepo con 4 servicios y un paquete de base de datos comparti
 
 ## Arranque rápido
 
+Desde la carpeta donde hayas clonado el repositorio:
+
 ```bash
-cd LocalTex                  # la carpeta donde hayas clonado el repositorio
-cp .env.example .env        # ajusta secretos/contraseñas antes de producción
+cp .env.example .env          # ajusta secretos y contraseñas antes de producción
 pnpm install
-pnpm docker:up               # docker compose up --build (api, collab, compiler, web, postgres, redis)
+pnpm docker:up -d             # construye y levanta web, api, collab, compiler, postgres y redis
 ```
 
-Una vez arriba:
+La primera vez hay que preparar la base de datos y crear el primer administrador:
+
+```bash
+bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma migrate deploy   # crea las tablas
+pnpm --filter @localtex/db generate                                                   # genera el cliente de Prisma
+pnpm db:seed                                                                          # registra las plantillas
+pnpm admin:create tu@email.com "Tu Nombre"                                            # pide la contraseña
+```
+
+Después, entra con esa cuenta en la web:
+
 - Web: http://localhost:5173
 - API: http://localhost:4000/health
 - Collab: http://localhost:4001/health
 
-Para desarrollo con hot-reload (monta el código fuente en los contenedores):
+Para desarrollo con hot-reload en Docker (monta el `src` de api, collab y web):
 
 ```bash
 docker compose -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.dev.yml --env-file .env up --build
 ```
+
+La web queda en http://localhost:6001 (cambia el puerto con `WEB_DEV_PORT`). Los cambios en `packages/` o en las dependencias requieren volver a ejecutar el comando.
 
 Para desarrollar solo el frontend con Vite (backend en Docker, sin el contenedor `web`):
 
@@ -48,6 +97,8 @@ pnpm dev:stack               # levanta postgres, redis, api, collab y compiler, 
 ```
 
 Vite queda en http://localhost:6001 (Ctrl+C lo para; los contenedores siguen en segundo plano). No uses el puerto 6000: los navegadores lo bloquean (`ERR_UNSAFE_PORT`).
+
+Para que la API acepte las peticiones de Vite, el `.env` debe incluir `CORS_ORIGINS=http://localhost:6001`.
 
 Para parar y limpiar:
 
@@ -76,9 +127,15 @@ Los accesos fallidos se limitan a 10 por cuenta y 100 por dirección cada 15 min
 ## Base de datos
 
 ```bash
-pnpm db:migrate   # crea/aplica migraciones de packages/db/prisma/schema.prisma
-pnpm db:seed      # registra las plantillas (packages/templates/) en la tabla `templates` — idempotente, ejecútalo tras cada `db:migrate` en una instalación nueva
+pnpm db:migrate   # desarrollo: crea y aplica migraciones a partir de packages/db/prisma/schema.prisma
+pnpm db:seed      # registra las plantillas (packages/templates/) en la tabla `templates`; idempotente
 pnpm db:studio    # explorador visual de la base de datos
+```
+
+En una instalación en uso no ejecutes `db:migrate`. Tras actualizar el código, reconstruye con `pnpm docker:up -d` y aplica las migraciones pendientes:
+
+```bash
+bash scripts/with-local-db.sh pnpm --filter @localtex/db exec prisma migrate deploy
 ```
 
 ## Administradores
