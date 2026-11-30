@@ -162,10 +162,11 @@ Desde **Administración** (en el panel de proyectos, visible solo para administr
 
 - Ver las cuentas y desactivarlas o reactivarlas. Desactivar cierra sus sesiones y conserva sus proyectos. A un administrador hay que retirarle antes el rol.
 - Crear cuentas. Las invitaciones a un proyecto solo sirven a quien ya tiene cuenta o puede entrar por Keycloak.
-- Fijar cuotas de proyectos, almacenamiento y compilación, por defecto y por usuario. Sin configurarlas no hay límites propios.
+- Fijar cuotas de proyectos, almacenamiento y compilación, por defecto y por usuario.
 
 ### Cuotas
 
+- De fábrica, cada usuario tiene un máximo de **10 proyectos** y **200 MB**; la compilación no tiene cuotas propias. Se cambia en Administración: el campo vacío quita el límite por defecto, y a cada cuenta se le puede dar otro valor o dejarla sin límite.
 - Se aplican al propietario del proyecto, también cuando quien sube ficheros es un colaborador, y también a los administradores.
 - El almacenamiento cuenta el contenido actual de los ficheros. No cuenta el historial de versiones ni lo que genera la compilación.
 - Se comprueban al crear, subir, importar, sobrescribir o restaurar. La edición colaborativa en vivo no se bloquea, aunque suma consumo.

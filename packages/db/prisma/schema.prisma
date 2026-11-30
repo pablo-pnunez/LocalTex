@@ -117,7 +117,8 @@ model User {
 /// sola fila (id = 1); si no existe, valen los valores por defecto.
 model InstanceSettings {
   id               Int      @id @default(1)
-  /// Cuotas por defecto de cada usuario; null = sin límite.
+  /// Cuotas por defecto de cada usuario; null = sin límite. Las migraciones
+  /// activan de partida las de proyectos y almacenamiento.
   defaultMaxProjects  Int?
   defaultMaxStorageMb Int?
   defaultMaxConcurrentCompiles Int?
