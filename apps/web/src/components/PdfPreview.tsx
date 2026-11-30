@@ -48,6 +48,29 @@ const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 type ZoomMode = "fit-width" | number;
 
+/** Siguiente escalón de ZOOM_STEPS por encima o por debajo de `current`. */
+function nextZoomStep(current: number, direction: 1 | -1): number {
+  const steps = direction === 1 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse();
+  const next = steps.find((s) => (direction === 1 ? s > current + 0.001 : s < current - 0.001));
+  return next ?? steps[steps.length - 1]!;
+}
+
+// Ctrl + rueda: recorrido (en px) que hay que acumular para saltar un escalón.
+// Una muesca de ratón lo supera de golpe; el pellizco del panel táctil manda
+// muchos eventos pequeños que se van sumando.
+const WHEEL_ZOOM_THRESHOLD = 50;
+/** Equivalencia en px de una "línea" de rueda (Firefox con deltaMode por líneas). */
+const WHEEL_LINE_PX = 40;
+
+/** Punto del documento que debe quedarse bajo el puntero al cambiar el zoom. */
+interface ZoomAnchor {
+  page: number;
+  fracX: number;
+  fracY: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 /** Suma del relleno izquierdo y derecho de `.pdf-pages` en styles.css. */
 const PAGES_SIDE_PADDING = 16;
 
@@ -80,6 +103,7 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
   // navegador reinicia el scroll a 0, así que se captura antes de vaciarlo.
   const pendingScrollRef = useRef<{ page: number; frac: number } | null>(null);
   const rebuildingRef = useRef(false);
+  const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
   const smoothScrollerRef = useRef(createSmoothScroller());
   useEffect(() => () => smoothScrollerRef.current.cancel(), []);
   const onScrollPositionRef = useRef(onScrollPosition);
@@ -98,10 +122,11 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
   const [renderVersion, setRenderVersion] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [zoomMode, setZoomMode] = useState<ZoomMode>(() => initialView?.pdfZoom ?? "fit-width");
-  const [effectiveZoom, setEffectiveZoom] = useState(FALLBACK_RENDER_SCALE);
   const [currentPage, setCurrentPage] = useState(1);
   // Texto que el usuario está escribiendo en el campo de página (null = mostrar currentPage).
   const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const zoomModeRef = useRef(zoomMode);
+  zoomModeRef.current = zoomMode;
 
   function captureScrollAnchor() {
     const container = containerRef.current;
@@ -125,6 +150,59 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
   useEffect(() => {
     onViewChangeRef.current?.({ pdfZoom: zoomMode });
   }, [zoomMode]);
+
+  // Ctrl/Cmd + rueda (o pellizco en el panel táctil) sobre el PDF: cambia su
+  // zoom en vez del de toda la web. El listener es nativo y no pasivo porque el
+  // onWheel de React no permite preventDefault().
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let accumulated = 0;
+
+    function captureZoomAnchor(clientX: number, clientY: number) {
+      // Si ya hay uno pendiente, el DOM se está reconstruyendo: se conserva.
+      if (!container || zoomAnchorRef.current) return;
+      const els = pageElsRef.current;
+      let idx = 0;
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        if (el && el.getBoundingClientRect().top <= clientY) idx = i;
+      }
+      const el = els[idx];
+      if (!el) return;
+      const pageRect = el.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      zoomAnchorRef.current = {
+        page: idx + 1,
+        fracX: (clientX - pageRect.left) / Math.max(1, pageRect.width),
+        fracY: (clientY - pageRect.top) / Math.max(1, pageRect.height),
+        offsetX: clientX - containerRect.left,
+        offsetY: clientY - containerRect.top
+      };
+    }
+
+    function handleWheel(e: WheelEvent) {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const delta = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+      // Al cambiar de sentido no se arrastra lo acumulado en el anterior.
+      if (Math.sign(delta) !== Math.sign(accumulated)) accumulated = 0;
+      accumulated += delta;
+      if (Math.abs(accumulated) < WHEEL_ZOOM_THRESHOLD) return;
+      const direction = accumulated < 0 ? 1 : -1;
+      accumulated = 0;
+
+      const mode = zoomModeRef.current;
+      const next = nextZoomStep(mode === "fit-width" ? scaleRef.current : mode, direction);
+      if (next === mode) return; // ya en el tope
+      captureZoomAnchor(e.clientX, e.clientY);
+      zoomModeRef.current = next;
+      setZoomMode(next);
+    }
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -228,7 +306,6 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
       container.innerHTML = "";
       pageElsRef.current = [];
       const availableWidth = container.clientWidth - PAGES_SIDE_PADDING;
-      let resolvedScale = FALLBACK_RENDER_SCALE;
       const slots: { n: number; page: PDFPageProxy; viewport: PageViewport; canvas: HTMLCanvasElement; textLayerDiv: HTMLDivElement }[] = [];
 
       // Fase 1: crea TODOS los huecos de página (con su tamaño final) antes de
@@ -245,7 +322,6 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
               ? Math.min(availableWidth / unscaledViewport.width, MAX_RENDER_SCALE)
               : FALLBACK_RENDER_SCALE
             : zoomMode;
-        resolvedScale = scale;
         scaleRef.current = scale;
         const viewport = page.getViewport({ scale });
 
@@ -280,14 +356,24 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
       }
       container.appendChild(fragment);
 
+      const zoomAnchor = zoomAnchorRef.current;
+      const anchorPageEl = zoomAnchor ? pageElsRef.current[zoomAnchor.page - 1] : undefined;
       const pending = pendingScrollRef.current;
-      if (pending) {
+      if (zoomAnchor && anchorPageEl) {
+        container.scrollTo({
+          left: anchorPageEl.offsetLeft + zoomAnchor.fracX * anchorPageEl.offsetWidth - zoomAnchor.offsetX,
+          top: anchorPageEl.offsetTop + zoomAnchor.fracY * anchorPageEl.offsetHeight - zoomAnchor.offsetY,
+          behavior: "instant"
+        });
+        pendingScrollRef.current = null;
+      } else if (pending) {
         const targetPageEl = pageElsRef.current[Math.min(pending.page, doc.numPages) - 1];
         if (targetPageEl) {
           container.scrollTo({ top: targetPageEl.offsetTop + pending.frac * targetPageEl.offsetHeight, behavior: "instant" });
         }
         pendingScrollRef.current = null;
       }
+      zoomAnchorRef.current = null;
       // Los eventos de scroll de la restauración se entregan de forma asíncrona.
       requestAnimationFrame(() => {
         if (myRenderPass === renderPassRef.current) rebuildingRef.current = false;
@@ -318,8 +404,6 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
           // medias) — el PDF se sigue viendo bien, solo no sería seleccionable.
         }
       }
-
-      if (myToken === loadTokenRef.current) setEffectiveZoom(resolvedScale);
     })();
   }, [numPages, renderVersion, zoomMode]);
 
@@ -391,10 +475,7 @@ export const PdfPreview = forwardRef<PdfPreviewHandle, PdfPreviewProps>(function
   }
 
   function zoomBy(direction: 1 | -1) {
-    const current = zoomMode === "fit-width" ? effectiveZoom : zoomMode;
-    const steps = direction === 1 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse();
-    const next = steps.find((s) => (direction === 1 ? s > current + 0.001 : s < current - 0.001));
-    setZoomMode(next ?? (direction === 1 ? ZOOM_STEPS[ZOOM_STEPS.length - 1]! : ZOOM_STEPS[0]!));
+    setZoomMode(nextZoomStep(zoomMode === "fit-width" ? scaleRef.current : zoomMode, direction));
   }
 
   function handleDownload() {

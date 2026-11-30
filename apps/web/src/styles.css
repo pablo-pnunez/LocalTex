@@ -1686,11 +1686,13 @@ body.resizing-columns iframe {
   scrollbar-gutter: stable;
   padding: 8px 8px 16px;
   flex-direction: column;
-  align-items: center;
   gap: 8px;
 }
 .pdf-page {
   position: relative;
+  /* Centrado con márgenes y no con align-items: si la página es más ancha que
+     la columna (zoom alto), así se puede desplazar hasta su borde izquierdo. */
+  margin: 0 auto;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   flex-shrink: 0;
 }
