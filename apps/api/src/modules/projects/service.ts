@@ -13,6 +13,7 @@ import { AppError } from "../../errors.js";
 import {
   storage,
   storageKeyForCompiledPdf,
+  storageKeyForAuxCache,
   storageKeyForProjectFile,
   storageKeyForThumbnail,
   storageKeyForVersionSnapshot
@@ -130,6 +131,7 @@ export async function deleteProject(projectId: string): Promise<void> {
 
   // Además de las claves guardadas, las canónicas: cubren filas a medio crear.
   await deleteStoredFiles([
+    storageKeyForAuxCache(projectId),
     ...files.flatMap((f) => [f.storageKey, storageKeyForProjectFile(projectId, f.id)]),
     ...versions.flatMap((v) => [v.storageKey, storageKeyForVersionSnapshot(v.id)]),
     ...compileJobs.flatMap((j) => [j.pdfStorageKey, storageKeyForCompiledPdf(j.id), storageKeyForThumbnail(j.id)])

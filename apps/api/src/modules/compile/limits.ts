@@ -5,23 +5,23 @@ import { compileQueue } from "./queue.js";
 const FINISHED_STATES = new Set(["completed", "failed", "unknown"]);
 
 /**
- * Compilaciones en cola o ejecutándose en los proyectos de un propietario. La
- * BD solo señala candidatas; manda el estado en la cola, para que un trabajo
- * que se quedó sin cerrar (p.ej. la API se reinició antes de recibir el final)
- * no bloquee al usuario para siempre.
+ * Compilaciones en cola o ejecutándose de un proyecto o de todos los de un
+ * propietario. La BD solo señala candidatas; manda el estado en la cola, para
+ * que un trabajo que se quedó sin cerrar (p.ej. la API se reinició antes de
+ * recibir el final) no cuente para siempre.
  */
-async function countActiveCompiles(ownerId: string): Promise<number> {
+export async function findActiveCompiles(where: { projectId: string } | { project: { ownerId: string } }) {
   const candidates = await prisma.compileJob.findMany({
-    where: { status: { in: ["queued", "running"] }, project: { ownerId } },
-    select: { id: true }
+    where: { ...where, status: { in: ["queued", "running"] } },
+    select: { id: true, status: true, inputHash: true }
   });
   const states = await Promise.all(candidates.map((job) => compileQueue.getJobState(job.id)));
-  return states.filter((state) => !FINISHED_STATES.has(state)).length;
+  return candidates.filter((_, i) => !FINISHED_STATES.has(states[i]!));
 }
 
 export async function assertCompileSlot(ownerId: string, limit: number | null): Promise<void> {
   if (limit === null) return;
-  if ((await countActiveCompiles(ownerId)) >= limit) {
+  if ((await findActiveCompiles({ project: { ownerId } })).length >= limit) {
     throw new AppError(
       `Se ha alcanzado el límite de compilaciones simultáneas del propietario del proyecto (${limit}). Espera a que termine alguna.`,
       429

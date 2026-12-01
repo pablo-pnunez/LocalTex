@@ -16,6 +16,7 @@ import { flushCollabDocs } from "../lib/collab-flush.js";
 import { OutlinePanel } from "../components/OutlinePanel.js";
 import { PdfPreview, type PdfPreviewHandle } from "../components/PdfPreview.js";
 import { CompileLogPanel } from "../components/CompileLogPanel.js";
+import { CompileMenu } from "../components/CompileMenu.js";
 import { CommentsPanel } from "../components/CommentsPanel.js";
 import { TrackedChangesPanel } from "../components/TrackedChangesPanel.js";
 import { VersionsPanel, versionLabel } from "../components/VersionsPanel.js";
@@ -25,7 +26,7 @@ import { WordCountModal } from "../components/WordCountModal.js";
 import { PromptDialog } from "../components/PromptDialog.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { IconRail, type RailPanel } from "../components/IconRail.js";
-import { AddIcon, NewFolderIcon, MoreIcon, PlayIcon, TerminalIcon, DownloadArrowIcon } from "../components/icons.js";
+import { AddIcon, NewFolderIcon, MoreIcon, PlayIcon, StopIcon, TerminalIcon, DownloadArrowIcon } from "../components/icons.js";
 import { ThemeToggle } from "../components/ThemeToggle.js";
 import { LogoMark } from "../components/Logo.js";
 import { FOLDER_MARKER_FILENAME } from "../lib/file-tree.js";
@@ -57,6 +58,8 @@ function logPathMatches(logPath: string, filePath: string): boolean {
 
 const MIN_PREVIEW_WIDTH = 200; // debe coincidir con `.preview-column { min-width }` en styles.css
 const RAIL_WIDTH = 76; // debe coincidir con `.icon-rail { width }` en styles.css
+/** Cada cuánto se pregunta a la API por las compilaciones en marcha, por si se pierde su aviso. */
+const COMPILE_CHECK_INTERVAL_MS = 15_000;
 const COMPILE_SHORTCUT = /Mac/.test(navigator.platform) ? "⌘ S" : "Ctrl S";
 const HANDLE_WIDTH = 5;
 
@@ -133,6 +136,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   // true desde que se pide una compilación hasta que llega su resultado por el
   // canal de estado (startCompile.isPending solo cubre el encolado).
   const [compiling, setCompiling] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [activePanel, setActivePanel] = useState<RailPanel>(() => (initialView.activePanel !== undefined ? initialView.activePanel : "files"));
   const [showSettings, setShowSettings] = useState(false);
@@ -154,7 +158,8 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
 
   function pushToast(toast: Omit<ToastMessage, "id">) {
     const id = nextToastId();
-    setToasts((prev) => [...prev, { ...toast, id }]);
+    // Un aviso repetido sustituye al anterior en vez de apilarse.
+    setToasts((prev) => [...prev.filter((t) => t.message !== toast.message), { ...toast, id }]);
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 8000);
   }
   function dismissToast(id: string) {
@@ -555,65 +560,153 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     setUnwrapTarget(null);
   }
 
-  /** Límite de tiempo de la última compilación lanzada desde aquí (0 = no se conoce). */
-  const compileTimeoutRef = useRef(0);
+  /** Compilaciones del proyecto en cola o en curso que se conocen: lo que detiene «Cancelar». */
+  const activeJobsRef = useRef(new Set<string>());
+  /** Las ya cerradas: un aviso o una respuesta que llegue tarde no las reactiva. */
+  const finishedJobsRef = useRef(new Set<string>());
+  /** true mientras se pide una compilación y aún no se conoce su id. */
+  const startPendingRef = useRef(false);
+  /** Se ha pulsado «Cancelar» antes de conocer ese id. */
+  const cancelStartRef = useRef(false);
+
+  function stopIndicator() {
+    setCompiling(false);
+    setCancelling(false);
+  }
+
+  function trackJob(jobId: string) {
+    if (finishedJobsRef.current.has(jobId)) return;
+    activeJobsRef.current.add(jobId);
+    setCompiling(true);
+  }
+
+  function finishJob(jobId: string) {
+    finishedJobsRef.current.add(jobId);
+    activeJobsRef.current.delete(jobId);
+    if (activeJobsRef.current.size === 0 && !startPendingRef.current) stopIndicator();
+  }
+
+  /** Resultado de una compilación, llegue por el canal de estado o al consultarlo. */
+  const handleJobEnd = (job: CompileJob) => {
+    if (finishedJobsRef.current.has(job.id)) return;
+    finishJob(job.id);
+    if (job.status === "cancelled") {
+      pushToast({ kind: "info", message: "Compilación cancelada." });
+      return;
+    }
+    setCompileJob(job);
+    if (job.status === "success") {
+      void compileApi.pdfBlob(projectId, job.id).then(setPdfBlob);
+    } else {
+      // Notificación clara e inmediata de que la compilación ha fallado
+      // — el registro (bajo el PDF) queda ahí para quien lo abra, pero no
+      // todo el mundo se fija en la insignia del botón de consola.
+      const errorCount = job.log.filter((e) => e.severity === "error").length;
+      pushToast({
+        kind: "error",
+        message: errorCount > 0 ? `La compilación ha fallado: ${errorCount} error${errorCount === 1 ? "" : "es"}.` : "La compilación ha fallado.",
+        actionLabel: "Ver registro",
+        onAction: () => setShowLog(true)
+      });
+    }
+  };
+
+  const cancelJob = async (jobId: string) => {
+    try {
+      // La respuesta basta, sin esperar al canal de estado, que puede estar cortado.
+      handleJobEnd(await compileApi.cancel(projectId, jobId));
+    } catch (err) {
+      setCancelling(false);
+      pushToast({ kind: "error", message: err instanceof Error ? `No se pudo cancelar: ${err.message}` : "No se pudo cancelar." });
+    }
+  };
 
   const startCompile = useMutation({
-    mutationFn: async () => {
+    // `automatic`: la lanzada sola al entrar en el proyecto.
+    mutationFn: async (options: { fromScratch?: boolean; automatic?: boolean } | void) => {
       // Fuerza el guardado de lo tecleado: el compilador lee el Y.Doc
       // persistido, que el servidor de colaboración escribe con retraso.
       await flushCollabDocs();
-      return compileApi.start(projectId);
+      if (cancelStartRef.current) return null;
+      return compileApi.start(projectId, { fromScratch: options?.fromScratch });
     },
-    onMutate: () => setCompiling(true),
+    onMutate: () => {
+      startPendingRef.current = true;
+      cancelStartRef.current = false;
+      setCancelling(false);
+      setCompiling(true);
+    },
     onError: (err) => {
-      setCompiling(false);
+      startPendingRef.current = false;
+      if (activeJobsRef.current.size === 0) stopIndicator();
       pushToast({ kind: "error", message: err instanceof Error ? err.message : "No se pudo compilar." });
     },
-    onSuccess: ({ timeoutSeconds }) => {
-      compileTimeoutRef.current = timeoutSeconds ?? 0;
+    onSuccess: (response, options) => {
+      startPendingRef.current = false;
+      // Cancelada antes de llegar a pedirse.
+      if (!response) {
+        if (activeJobsRef.current.size === 0) stopIndicator();
+        return;
+      }
+      const { jobId, job } = response;
+      // Sin cambios: no hay compilación, llega directamente la que ya existía.
+      if (job) {
+        handleJobEnd(job); // no hace nada si ya se está mostrando
+        if (activeJobsRef.current.size === 0) stopIndicator();
+        if (!options?.automatic) pushToast({ kind: "info", message: "No hay cambios desde la última compilación." });
+        return;
+      }
+      if (finishedJobsRef.current.has(jobId)) {
+        if (activeJobsRef.current.size === 0) stopIndicator();
+        return;
+      }
       // No se vacía el PDF: se conserva el anterior (y su posición de scroll)
       // hasta que llegue el nuevo.
       setCompileJob(null);
+      trackJob(jobId);
+      if (cancelStartRef.current) void cancelJob(jobId);
     }
   });
+
+  const handleCancelCompile = () => {
+    setCancelling(true);
+    // Si la petición sigue en vuelo, onSuccess cancela el job en cuanto sepa su id.
+    cancelStartRef.current = startPendingRef.current;
+    const jobIds = [...activeJobsRef.current];
+    if (jobIds.length === 0 && !startPendingRef.current) stopIndicator();
+    else jobIds.forEach((jobId) => void cancelJob(jobId));
+  };
 
   // Suscripción al canal de estado de compilación mientras la página está montada.
   useEffect(() => {
     const unsubscribe = subscribeToCompileStatus(projectId, (event) => {
-      if (event.type === "compile:queued" || event.type === "compile:started") setCompiling(true);
-      if (event.type === "compile:success" || event.type === "compile:error") setCompiling(false);
-      if (event.type === "compile:success" || event.type === "compile:error") {
-        setCompileJob(event.job);
-        if (event.type === "compile:success") {
-          void compileApi.pdfBlob(projectId, event.jobId).then(setPdfBlob);
-        } else {
-          // Notificación clara e inmediata de que la compilación ha fallado
-          // — el registro (bajo el PDF) queda ahí para quien lo abra, pero no
-          // todo el mundo se fija en la insignia del botón de consola.
-          const errorCount = event.job.log.filter((e) => e.severity === "error").length;
-          pushToast({
-            kind: "error",
-            message: errorCount > 0 ? `La compilación ha fallado: ${errorCount} error${errorCount === 1 ? "" : "es"}.` : "La compilación ha fallado.",
-            actionLabel: "Ver registro",
-            onAction: () => setShowLog(true)
-          });
-        }
+      if (event.type === "compile:queued" || event.type === "compile:started") {
+        trackJob(event.jobId);
+        return;
       }
+      handleJobEnd(event.job);
     });
     return unsubscribe;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- pushToast/setShowLog son estables, no hace falta listarlos
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trackJob y handleJobEnd solo dependen de projectId, refs y setters de estado
   }, [projectId]);
 
-  // Red de seguridad: si se pierde el evento final (p.ej. corte del websocket)
-  // el indicador no se queda girando para siempre.
+  // Red de seguridad: si se pierde el aviso final (p.ej. corte del websocket)
+  // el botón no se queda para siempre en «Cancelar».
   useEffect(() => {
     if (!compiling) return;
-    // Con una cuota de tiempo larga se espera más: ese límite y un margen para la cola.
-    const waitSeconds = Math.max(180, compileTimeoutRef.current + 120);
-    const t = window.setTimeout(() => setCompiling(false), waitSeconds * 1000);
-    return () => window.clearTimeout(t);
-  }, [compiling]);
+    const timer = window.setInterval(() => {
+      activeJobsRef.current.forEach((jobId) => {
+        compileApi.status(projectId, jobId).then(
+          (job) => {
+            if (job.status !== "queued" && job.status !== "running") handleJobEnd(job);
+          },
+          () => undefined // se reintenta en la siguiente vuelta
+        );
+      });
+    }, COMPILE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleJobEnd solo depende de projectId, refs y setters de estado
+  }, [compiling, projectId]);
 
   // Errores de la última compilación que caen en el fichero abierto. latexmk
   // informa rutas relativas al proyecto (a veces con "./"), así que se compara
@@ -634,7 +727,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   useEffect(() => {
     if (autoCompiledRef.current || !mainFile || readOnly) return;
     autoCompiledRef.current = true;
-    startCompile.mutate();
+    startCompile.mutate({ automatic: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- startCompile.mutate es estable entre renders; el guard autoCompiledRef evita relanzarlo
   }, [mainFile, readOnly]);
 
@@ -814,6 +907,8 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [fileTreeMenuOpen]);
 
+  // Mientras compila, el botón de compilar sirve para cancelar (salvo a quien solo lee).
+  const canCancelCompile = compiling && !readOnly;
   const logErrorCount = compileJob?.log.filter((e) => e.severity === "error").length ?? 0;
 
   return (
@@ -858,16 +953,44 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
         <div className="editor-actions">
           <OnlineUsers users={onlineUsers} />
           <ThemeToggle />
-          <button
-            type="button"
-            className="primary-button compile-button"
-            onClick={() => startCompile.mutate()}
-            disabled={compiling || !mainFile || readOnly}
-          >
-            {compiling ? <span className="spinner" aria-hidden="true" /> : <PlayIcon width={14} height={14} />}
-            {compiling ? "Compilando…" : "Recompilar"}
-            <kbd aria-hidden="true">{COMPILE_SHORTCUT}</kbd>
-          </button>
+          <div className="compile-split">
+            <button
+              type="button"
+              className={`${canCancelCompile ? "danger-button" : "primary-button"} compile-button`}
+              onClick={(event) => {
+                // El segundo clic de un doble clic cancelaría lo que acaba de lanzar el primero.
+                if (event.detail > 1) return;
+                if (canCancelCompile) handleCancelCompile();
+                else startCompile.mutate();
+              }}
+              disabled={readOnly || (compiling ? cancelling : !mainFile)}
+            >
+              {canCancelCompile && !cancelling ? (
+                <>
+                  <StopIcon width={14} height={14} />
+                  Cancelar compilación
+                </>
+              ) : compiling ? (
+                <>
+                  <span className="spinner" aria-hidden="true" />
+                  {cancelling ? "Cancelando…" : "Compilando…"}
+                </>
+              ) : (
+                <>
+                  <PlayIcon width={14} height={14} />
+                  Recompilar
+                  <kbd aria-hidden="true">{COMPILE_SHORTCUT}</kbd>
+                </>
+              )}
+            </button>
+            {!readOnly && (
+              <CompileMenu
+                className={canCancelCompile ? "danger-button" : "primary-button"}
+                disabled={compiling || !mainFile}
+                onCompileFromScratch={() => startCompile.mutate({ fromScratch: true })}
+              />
+            )}
+          </div>
         </div>
       </header>
 

@@ -20,18 +20,21 @@ const CATEGORIES = [
   { name: "Ficheros de proyecto", table: "files", pattern: new RegExp(`^projects/${UUID}/files/(${UUID})$`) },
   { name: "Snapshots de versiones", table: "versions", pattern: new RegExp(`^versions/(${UUID})/snapshot\\.txt$`) },
   { name: "PDF de compilación", table: "compileJobs", pattern: new RegExp(`^compile-jobs/(${UUID})/output\\.pdf$`) },
-  { name: "Miniaturas", table: "compileJobs", pattern: new RegExp(`^compile-jobs/(${UUID})/thumbnail\\.png$`) }
+  { name: "Miniaturas", table: "compileJobs", pattern: new RegExp(`^compile-jobs/(${UUID})/thumbnail\\.png$`) },
+  { name: "Auxiliares de compilación", table: "projects", pattern: new RegExp(`^compile-cache/(${UUID})/aux\\.json\\.gz$`) }
 ] as const;
 
 /** Ids y claves que la BD referencia, por tipo de contenido. */
 async function loadReferences() {
-  const [files, versions, compileJobs] = await Promise.all([
+  const [projects, files, versions, compileJobs] = await Promise.all([
+    prisma.project.findMany({ select: { id: true } }),
     prisma.projectFile.findMany({ select: { id: true, storageKey: true } }),
     prisma.version.findMany({ select: { id: true, storageKey: true } }),
     prisma.compileJob.findMany({ select: { id: true, pdfStorageKey: true, workspacePath: true } })
   ]);
   return {
     ids: {
+      projects: new Set(projects.map((p) => p.id)),
       files: new Set(files.map((f) => f.id)),
       versions: new Set(versions.map((v) => v.id)),
       compileJobs: new Set(compileJobs.map((j) => j.id))

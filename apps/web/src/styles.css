@@ -802,10 +802,16 @@ a {
 .compile-button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  /* El mismo ancho como «Recompilar» y como «Cancelar compilación». */
+  min-width: 12rem;
   gap: 0.45rem;
   font-size: 0.82rem;
   min-height: 32px;
   padding: 0 0.85rem;
+}
+.compile-button.danger-button:hover:not(:disabled) {
+  border-color: var(--error);
 }
 .compile-button .spinner {
   margin: 0;
@@ -815,6 +821,66 @@ a {
   font-size: 0.7rem;
   font-weight: 500;
   opacity: 0.85;
+}
+/* «Recompilar» y, pegado a él, el desplegable con otras formas de compilar. */
+.compile-split {
+  display: flex;
+}
+.compile-split > .compile-button:not(:only-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.compile-menu {
+  display: flex;
+  position: relative;
+}
+.compile-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 0.4rem;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+/* Raya que separa las dos mitades del botón. */
+.compile-menu-toggle.primary-button,
+.compile-menu-toggle.primary-button:hover:not(:disabled) {
+  border-left-color: rgba(255, 255, 255, 0.35);
+}
+.compile-menu-toggle.danger-button:hover:not(:disabled) {
+  border-color: var(--error);
+}
+.compile-menu-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 0.3rem;
+  z-index: 210; /* por encima de los avisos, que salen en la misma esquina */
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 0.35rem;
+  width: 16rem;
+}
+.compile-menu-dropdown button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  font-size: 0.82rem;
+}
+.compile-menu-dropdown button:hover {
+  background: var(--bg-subtle);
+}
+.compile-menu-dropdown small {
+  color: var(--text-muted);
+  font-size: 0.72rem;
 }
 .editor-layout .theme-toggle {
   width: 32px;

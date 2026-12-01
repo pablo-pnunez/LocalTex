@@ -251,6 +251,14 @@ export function PlayIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function StopIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
+    </Icon>
+  );
+}
+
 export function BulletListIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon width={16} height={16} {...props}>

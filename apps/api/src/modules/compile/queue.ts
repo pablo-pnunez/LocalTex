@@ -1,6 +1,12 @@
 import { Queue, QueueEvents } from "bullmq";
 import { Redis } from "ioredis";
-import { COMPILE_QUEUE_NAME, type CompileJobData, type CompileJobResult } from "@localtex/shared-types";
+import {
+  COMPILE_CANCEL_TTL_SECONDS,
+  COMPILE_QUEUE_NAME,
+  compileCancelKey,
+  type CompileJobData,
+  type CompileJobResult
+} from "@localtex/shared-types";
 import { env } from "../../env.js";
 
 // BullMQ recomienda una conexión Redis dedicada para QueueEvents (usa comandos
@@ -13,3 +19,14 @@ export const compileQueue = new Queue<CompileJobData, CompileJobResult>(COMPILE_
 });
 
 export const compileQueueEvents = new QueueEvents(COMPILE_QUEUE_NAME, { connection: eventsConnection });
+
+/**
+ * Detiene un job: avisa al compilador, por si ya lo está ejecutando, e intenta
+ * retirarlo de la cola. Devuelve true si se ha retirado, es decir, si nadie lo
+ * está procesando.
+ */
+export async function stopCompileJob(jobId: string): Promise<boolean> {
+  // El aviso va primero: el compilador puede tomar el job en cualquier momento.
+  await queueConnection.set(compileCancelKey(jobId), "1", "EX", COMPILE_CANCEL_TTL_SECONDS);
+  return (await compileQueue.remove(jobId)) === 1;
+}

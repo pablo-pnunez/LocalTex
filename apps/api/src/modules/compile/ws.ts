@@ -4,6 +4,7 @@ import { prisma } from "@localtex/db";
 import type { CompileWsEvent } from "@localtex/shared-types";
 import { verifyAccessToken } from "../auth/tokens.js";
 import { isActiveUser } from "../auth/active-user.js";
+import { findActiveCompiles } from "./limits.js";
 
 const subscribersByProject = new Map<string, Set<WebSocket>>();
 const socketOwners = new WeakMap<WebSocket, string>();
@@ -29,7 +30,8 @@ export function broadcastCompileEvent(projectId: string, event: CompileWsEvent):
 
 /**
  * ws://api/ws/projects/:id?token=<accessToken> — notifica compile:queued/
- * started/success/error. Es un canal de solo-lectura (el cliente nunca envía
+ * started/success/error/cancelled y, al conectar, las compilaciones que ya
+ * estén en marcha. Es un canal de solo-lectura (el cliente nunca envía
  * mensajes que el servidor interprete); no confundir con el WS de colaboración
  * Yjs, que vive en apps/collab y usa su propio protocolo binario.
  */
@@ -70,6 +72,17 @@ export async function compileStatusWsRoutes(app: FastifyInstance) {
       socket.on("close", () => {
         subscribersByProject.get(projectId)?.delete(socket);
       });
+
+      // Quien entra o recarga con una compilación en marcha debe poder verla y
+      // cancelarla. Se consulta ya suscrito, para que ninguna quede entre medias.
+      try {
+        for (const job of await findActiveCompiles({ projectId })) {
+          const type = job.status === "running" ? "compile:started" : "compile:queued";
+          if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type, jobId: job.id } satisfies CompileWsEvent));
+        }
+      } catch (err) {
+        req.log.error(err, "no se pudieron consultar las compilaciones en marcha");
+      }
     }
   );
 }

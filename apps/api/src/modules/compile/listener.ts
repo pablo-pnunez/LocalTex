@@ -1,11 +1,13 @@
 import { prisma } from "@localtex/db";
 import { compileJobResultSchema } from "@localtex/shared-types";
 import { storage, storageKeyForCompiledPdf, storageKeyForThumbnail } from "../../storage/index.js";
-import { compileQueueEvents } from "./queue.js";
+import { compileQueue, compileQueueEvents } from "./queue.js";
 import { cleanupWorkspace, workspaceDir } from "./workspace.js";
 import { readWorkspaceFile } from "./workspace-output.js";
 import { broadcastCompileEvent } from "./ws.js";
 import { deleteStoredFiles } from "../../storage/cleanup.js";
+import { collectAuxFiles, saveAuxCache } from "./aux-cache.js";
+import { pruneCompileOutputs } from "./prune.js";
 
 const PDF_LIMITS = { maxBytes: 200 * 1024 * 1024, signature: Buffer.from("%PDF-") };
 const THUMBNAIL_LIMITS = { maxBytes: 2 * 1024 * 1024, signature: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) };
@@ -36,16 +38,21 @@ export function registerCompileListeners(): void {
   });
 }
 
-const jobExists = async (jobId: string) =>
-  Boolean(await prisma.compileJob.findUnique({ where: { id: jobId }, select: { id: true } }));
+const findJob = (jobId: string) => prisma.compileJob.findUnique({ where: { id: jobId }, select: { status: true } });
+
+/** Sin fila (su proyecto se ha borrado) o cancelado: lo que genere el job no se guarda. */
+async function isDiscarded(jobId: string): Promise<boolean> {
+  const job = await findJob(jobId);
+  return !job || job.status === "cancelled";
+}
 
 /**
- * Si el proyecto se borra con una compilación en cola o en curso, la fila del
- * job desaparece: se descarta lo que haya generado. El id viene de Redis, que el
+ * Descarta lo generado por un job cancelado o cuya fila ha desaparecido (el
+ * proyecto se borró con la compilación en cola o en curso). El id viene de Redis, que el
  * compilador (no confiable) puede escribir, y con él se componen rutas que se
  * borran: sin la comprobación de formato, un id como ".." borraría fuera.
  */
-async function discardDeletedJob(jobId: string): Promise<void> {
+async function discardJobOutput(jobId: string): Promise<void> {
   if (!JOB_ID.test(jobId)) return;
   await deleteStoredFiles([storageKeyForCompiledPdf(jobId), storageKeyForThumbnail(jobId)]);
   await cleanupWorkspace(jobId);
@@ -54,7 +61,7 @@ async function discardDeletedJob(jobId: string): Promise<void> {
 /** Ningún error de un handler debe tumbar el proceso. */
 async function handleListenerError(jobId: string, err: unknown) {
   try {
-    if (!(await jobExists(jobId))) return await discardDeletedJob(jobId);
+    if (await isDiscarded(jobId)) return await discardJobOutput(jobId);
     console.error(`[compile] fallo al procesar el job ${jobId}:`, err);
   } catch (cleanupErr) {
     console.error(`[compile] fallo al procesar el job ${jobId}:`, err, cleanupErr);
@@ -62,18 +69,20 @@ async function handleListenerError(jobId: string, err: unknown) {
 }
 
 async function handleActive(jobId: string) {
-  const job = await prisma.compileJob.update({
-    where: { id: jobId },
-    data: { status: "running", startedAt: new Date() },
-    select: { projectId: true }
+  // Un job cancelado (ver routes.ts) ya no vuelve a "running".
+  const { count } = await prisma.compileJob.updateMany({
+    where: { id: jobId, status: "queued" },
+    data: { status: "running", startedAt: new Date() }
   });
+  if (count === 0) return;
+  const job = await prisma.compileJob.findUniqueOrThrow({ where: { id: jobId }, select: { projectId: true } });
   broadcastCompileEvent(job.projectId, { type: "compile:started", jobId });
 }
 
 async function handleCompleted(jobId: string, returnvalue: unknown) {
   // Solo jobs que esta API creó: de aquí en adelante `jobId` es un id propio y
-  // se puede usar para componer rutas. Si no está, su proyecto se ha borrado.
-  if (!(await jobExists(jobId))) return discardDeletedJob(jobId);
+  // se puede usar para componer rutas.
+  if (await isDiscarded(jobId)) return discardJobOutput(jobId);
 
   const parsed = compileJobResultSchema.safeParse(typeof returnvalue === "string" ? JSON.parse(returnvalue) : returnvalue);
   if (!parsed.success) return handleFailed(jobId, "El compilador devolvió un resultado no válido");
@@ -100,9 +109,12 @@ async function handleCompleted(jobId: string, returnvalue: unknown) {
   // siguiente compilación (ver routes.ts). Si falló, no hay nada que
   // sincronizar y se limpia de inmediato como antes.
   const keepWorkspace = status === "success" && !!pdfStorageKey;
+  // Se leen antes de dar el job por terminado: a partir de ahí, la siguiente
+  // compilación ya puede borrar el workspace.
+  const auxFiles = keepWorkspace ? await collectAuxFiles(jobId, result.auxFiles ?? []) : null;
 
-  const updated = await prisma.compileJob.update({
-    where: { id: jobId },
+  const { count } = await prisma.compileJob.updateMany({
+    where: { id: jobId, status: { not: "cancelled" } },
     data: {
       status,
       logJson: result.log as unknown as object,
@@ -112,8 +124,14 @@ async function handleCompleted(jobId: string, returnvalue: unknown) {
       finishedAt: new Date()
     }
   });
+  // Cancelado mientras se recogía el resultado.
+  if (count === 0) return discardJobOutput(jobId);
+  const updated = await prisma.compileJob.findUniqueOrThrow({ where: { id: jobId } });
 
   if (!keepWorkspace) await cleanupWorkspace(jobId);
+  // Antes de avisar, para que una recompilación inmediata ya los encuentre.
+  const queued = auxFiles && (await compileQueue.getJob(jobId).catch(() => undefined));
+  if (auxFiles && queued) await saveAuxCache(updated.projectId, queued.data, auxFiles);
 
   broadcastCompileEvent(updated.projectId, {
     type: status === "success" ? "compile:success" : "compile:error",
@@ -128,17 +146,21 @@ async function handleCompleted(jobId: string, returnvalue: unknown) {
       finishedAt: updated.finishedAt?.toISOString() ?? null
     }
   });
+
+  if (status === "success") await pruneCompileOutputs(updated.projectId);
 }
 
 async function handleFailed(jobId: string, failedReason: string) {
-  const updated = await prisma.compileJob.update({
-    where: { id: jobId },
+  const { count } = await prisma.compileJob.updateMany({
+    where: { id: jobId, status: { not: "cancelled" } },
     data: {
       status: "error",
       logJson: [{ severity: "error", message: failedReason, file: null, line: null }],
       finishedAt: new Date()
     }
   });
+  if (count === 0) return discardJobOutput(jobId);
+  const updated = await prisma.compileJob.findUniqueOrThrow({ where: { id: jobId } });
 
   await cleanupWorkspace(jobId);
 

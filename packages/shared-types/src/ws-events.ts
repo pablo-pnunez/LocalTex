@@ -10,7 +10,8 @@ export const compileWsEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("compile:queued"), jobId: z.string().uuid() }),
   z.object({ type: z.literal("compile:started"), jobId: z.string().uuid() }),
   z.object({ type: z.literal("compile:success"), jobId: z.string().uuid(), job: compileJobSchema }),
-  z.object({ type: z.literal("compile:error"), jobId: z.string().uuid(), job: compileJobSchema })
+  z.object({ type: z.literal("compile:error"), jobId: z.string().uuid(), job: compileJobSchema }),
+  z.object({ type: z.literal("compile:cancelled"), jobId: z.string().uuid(), job: compileJobSchema })
 ]);
 export type CompileWsEvent = z.infer<typeof compileWsEventSchema>;
 

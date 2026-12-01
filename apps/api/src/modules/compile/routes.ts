@@ -7,6 +7,7 @@ import {
   synctexBackwardRequestSchema,
   type CompileJob,
   type CompileLogEntry,
+  type CompileRequest,
   type CompileStartResponse,
   type SyncTexJobData,
   type SyncTexJobResult,
@@ -17,12 +18,14 @@ import { authenticate } from "../../plugins/authenticate.js";
 import { requireProjectEditor, requireProjectMember } from "../../plugins/project-access.js";
 import { AppError } from "../../errors.js";
 import { storage, storageKeyForThumbnail } from "../../storage/index.js";
-import { compileQueue } from "./queue.js";
+import { compileQueue, stopCompileJob } from "./queue.js";
 import { synctexQueue, synctexQueueEvents } from "./synctex-queue.js";
 import { wordcountQueue, wordcountQueueEvents } from "./wordcount-queue.js";
-import { materializeWorkspace, cleanupWorkspace } from "./workspace.js";
+import { readProjectSnapshot, materializeWorkspace, cleanupWorkspace } from "./workspace.js";
+import { findPendingCompile, findUpToDateCompile, hashCompileInputs } from "./reuse.js";
 import { broadcastCompileEvent } from "./ws.js";
 import { assertCompileSlot } from "./limits.js";
+import { deleteAuxCache } from "./aux-cache.js";
 import { getUserQuota, withOwnerLock } from "../quotas/service.js";
 
 const SYNCTEX_QUERY_TIMEOUT_MS = 8000;
@@ -53,9 +56,13 @@ export async function compileRoutes(app: FastifyInstance) {
 
   app.post("/projects/:id/compile", { preHandler: requireProjectEditor }, async (req: any, reply) => {
     const body = compileRequestSchema.parse(req.body ?? {});
-    const response = await startCompile(req.params.id, req.userId, body.mainFileId);
+    const response = await startCompile(req.params.id, req.userId, body);
     return reply.status(202).send(response);
   });
+
+  app.post("/projects/:id/compile/:jobId/cancel", { preHandler: requireProjectEditor }, async (req: any) =>
+    cancelCompile(req.params.id, req.params.jobId)
+  );
 
   app.get("/projects/:id/compile/:jobId", { preHandler: requireProjectMember }, async (req: any) => {
     const job = await prisma.compileJob.findFirst({ where: { id: req.params.jobId, projectId: req.params.id } });
@@ -135,7 +142,9 @@ export async function compileRoutes(app: FastifyInstance) {
     const body = compileRequestSchema.parse(req.body ?? {});
 
     const jobId = `wc-${randomUUID()}`;
-    const { workspacePath, mainFilePath } = await materializeWorkspace(projectId, jobId, body.mainFileId);
+    const snapshot = await readProjectSnapshot(projectId, body.mainFileId);
+    const { mainFilePath } = snapshot;
+    const { workspacePath } = await materializeWorkspace(snapshot, jobId);
     try {
       return await runWordCountJob({ workspacePath, mainFilePath });
     } finally {
@@ -144,7 +153,11 @@ export async function compileRoutes(app: FastifyInstance) {
   });
 }
 
-async function startCompile(projectId: string, userId: string, mainFileId?: string): Promise<CompileStartResponse> {
+async function startCompile(
+  projectId: string,
+  userId: string,
+  { mainFileId, fromScratch }: CompileRequest
+): Promise<CompileStartResponse> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     select: { compileEngine: true, ownerId: true }
@@ -154,6 +167,17 @@ async function startCompile(projectId: string, userId: string, mainFileId?: stri
   // Con cerrojo hasta que el trabajo está en la cola: así la siguiente
   // petición ya lo cuenta.
   return withOwnerLock(`compile:${project.ownerId}`, async () => {
+    const snapshot = await readProjectSnapshot(projectId, mainFileId);
+    const inputHash = hashCompileInputs(snapshot, project.compileEngine);
+    // Sin cambios no hay nada que compilar: vale el resultado que ya existe, o
+    // el que está por llegar. No ocupa hueco en el límite de compilaciones.
+    if (!fromScratch) {
+      const done = await findUpToDateCompile(projectId, inputHash);
+      if (done) return { jobId: done.id, job: toCompileJob(done) };
+      const pendingId = await findPendingCompile(projectId, inputHash);
+      if (pendingId) return { jobId: pendingId };
+    }
+
     const { compile: limits } = await getUserQuota(project.ownerId);
     // Antes de tocar nada: una petición rechazada no debe borrar el workspace anterior.
     await assertCompileSlot(project.ownerId, limits.maxConcurrent);
@@ -173,21 +197,30 @@ async function startCompile(projectId: string, userId: string, mainFileId?: stri
       });
     }
 
+    // Se borra, no solo se ignora: si esta compilación falla, la siguiente
+    // tampoco debe heredar nada.
+    if (fromScratch) await deleteAuxCache(projectId);
+
     const job = await prisma.compileJob.create({
-      data: { projectId, status: "queued", requestedById: userId }
+      data: { projectId, status: "queued", requestedById: userId, inputHash }
     });
 
     try {
-      const { workspacePath, mainFilePath } = await materializeWorkspace(projectId, job.id, mainFileId);
+      const { workspacePath, reusesAux } = await materializeWorkspace(
+        snapshot,
+        job.id,
+        fromScratch ? undefined : project.compileEngine
+      );
       await compileQueue.add(
         "compile",
         {
           jobId: job.id,
           projectId,
           workspacePath,
-          mainFilePath,
+          mainFilePath: snapshot.mainFilePath,
           engine: project.compileEngine,
-          timeoutSeconds: limits.maxSeconds ?? undefined
+          timeoutSeconds: limits.maxSeconds ?? undefined,
+          reusesAux
         },
         { jobId: job.id, removeOnComplete: 100, removeOnFail: 100 }
       );
@@ -205,8 +238,30 @@ async function startCompile(projectId: string, userId: string, mainFileId?: stri
     }
 
     broadcastCompileEvent(projectId, { type: "compile:queued", jobId: job.id });
-    return { jobId: job.id, timeoutSeconds: limits.maxSeconds };
+    return { jobId: job.id };
   });
+}
+
+async function cancelCompile(projectId: string, jobId: string): Promise<CompileJob> {
+  // Condicionado al estado: si el job termina a la vez, solo uno de los dos
+  // (esta ruta o listener.ts) lo cierra.
+  const { count } = await prisma.compileJob.updateMany({
+    where: { id: jobId, projectId, status: { in: ["queued", "running"] } },
+    data: { status: "cancelled", finishedAt: new Date() }
+  });
+  const job = await prisma.compileJob.findFirst({ where: { id: jobId, projectId } });
+  if (!job) throw new AppError("Job de compilación no encontrado", 404);
+  const response = toCompileJob(job);
+  if (job.status !== "cancelled") return response;
+
+  if (count > 0) broadcastCompileEvent(projectId, { type: "compile:cancelled", jobId, job: response });
+
+  // También al repetir la petición, por si el primer aviso falló. Si lo está
+  // ejecutando el compilador, el workspace lo limpia listener.ts cuando el
+  // proceso ha terminado de verdad.
+  if (await stopCompileJob(jobId)) await cleanupWorkspace(jobId);
+
+  return response;
 }
 
 async function runSynctexJob(data: SyncTexJobData): Promise<SyncTexJobResult> {

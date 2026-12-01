@@ -16,7 +16,7 @@
 
 - **Colaboración en tiempo real** con cursores en vivo y comentarios anclados al texto.
 - **Modo revisión**: los cambios se guardan como sugerencias que se aceptan o rechazan.
-- **Compilación** con pdfLaTeX, XeLaTeX o LuaLaTeX en un contenedor aislado, con vista previa del PDF.
+- **Compilación** con pdfLaTeX, XeLaTeX o LuaLaTeX en un contenedor aislado, con vista previa del PDF; se puede cancelar mientras está en marcha.
 - **SyncTeX** en los dos sentidos (Ctrl/Cmd + clic en el código, Ctrl/Cmd + doble clic en el PDF) y recuento de palabras.
 - **Historial de versiones** automático y manual, con comparación y restauración.
 - **Proyectos** con miniaturas, búsqueda y filtros, 4 plantillas (artículo, tesis, presentación y currículum) e importación y descarga en ZIP.
@@ -171,7 +171,7 @@ Desde **Administración** (en el panel de proyectos, visible solo para administr
 - El almacenamiento cuenta el contenido actual de los ficheros. No cuenta el historial de versiones ni lo que genera la compilación.
 - Se comprueban al crear, subir, importar, sobrescribir o restaurar. La edición colaborativa en vivo no se bloquea, aunque suma consumo.
 - Bajar un límite no borra nada: solo impide crecer.
-- Compilaciones simultáneas: cuenta las que están en cola o ejecutándose en los proyectos del propietario. No incluye recuento de palabras ni SyncTeX.
+- Compilaciones simultáneas: cuenta las que están en cola o ejecutándose en los proyectos del propietario. No incluye recuento de palabras ni SyncTeX. Una compilación cancelada deja de contar al momento.
 - Segundos por compilación (1 a 3600): sustituye a `COMPILE_TIMEOUT_SECONDS`, al alza o a la baja. Sin cuota se usa esa variable. `COMPILE_MAX_CONCURRENCY` sigue siendo el máximo de todo el servidor.
 - El control de peticiones simultáneas supone una única instancia de la API.
 

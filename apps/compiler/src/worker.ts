@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { COMPILE_QUEUE_NAME, type CompileJobData, type CompileJobResult } from "@localtex/shared-types";
 import { env } from "./env.js";
 import { runLatexCompile } from "./latex.js";
+import { watchCancellation } from "./cancellation.js";
 
 export function createCompilerWorker() {
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
@@ -11,9 +12,18 @@ export function createCompilerWorker() {
     COMPILE_QUEUE_NAME,
     async (job: Job<CompileJobData>) => {
       console.log(`[compiler] job ${job.id} (proyecto ${job.data.projectId}): compilando ${job.data.mainFilePath}`);
-      const result = await runLatexCompile(job.data);
-      console.log(`[compiler] job ${job.id}: success=${result.success} errores=${result.log.length}`);
-      return result;
+      const cancellation = await watchCancellation(connection, job.data.jobId);
+      try {
+        const result = await runLatexCompile(job.data, cancellation.signal);
+        console.log(
+          cancellation.signal.aborted
+            ? `[compiler] job ${job.id}: cancelado`
+            : `[compiler] job ${job.id}: success=${result.success} errores=${result.log.length}`
+        );
+        return result;
+      } finally {
+        cancellation.stop();
+      }
     },
     {
       connection,

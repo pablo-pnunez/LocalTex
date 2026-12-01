@@ -96,6 +96,10 @@ export function storageKeyForThumbnail(jobId: string): string {
   return join("compile-jobs", jobId, "thumbnail.png");
 }
 
+export function storageKeyForAuxCache(projectId: string): string {
+  return join("compile-cache", projectId, "aux.json.gz");
+}
+
 export function storageKeyForVersionSnapshot(versionId: string): string {
   return join("versions", versionId, "snapshot.txt");
 }

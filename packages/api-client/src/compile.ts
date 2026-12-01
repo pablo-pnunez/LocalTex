@@ -1,6 +1,7 @@
 import type {
   CompileJob,
   CompileLogEntry,
+  CompileRequest,
   CompileStartResponse,
   CompileWsEvent,
   SyncTexForwardResult,
@@ -10,8 +11,11 @@ import type {
 import { apiRequest, getAccessToken, getApiBaseUrl } from "./http.js";
 
 export const compileApi = {
-  start: (projectId: string, mainFileId?: string): Promise<CompileStartResponse> =>
-    apiRequest(`/projects/${projectId}/compile`, { method: "POST", body: { mainFileId } }),
+  start: (projectId: string, options: CompileRequest = {}): Promise<CompileStartResponse> =>
+    apiRequest(`/projects/${projectId}/compile`, { method: "POST", body: options }),
+  /** Detiene una compilación en cola o en curso; si ya había terminado, devuelve su estado sin cambiarlo. */
+  cancel: (projectId: string, jobId: string): Promise<CompileJob> =>
+    apiRequest(`/projects/${projectId}/compile/${jobId}/cancel`, { method: "POST" }),
   wordCount: (projectId: string, mainFileId?: string): Promise<WordCountJobResult> =>
     apiRequest(`/projects/${projectId}/wordcount`, { method: "POST", body: { mainFileId } }),
   status: (projectId: string, jobId: string): Promise<CompileJob> =>

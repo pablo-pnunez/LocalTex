@@ -50,6 +50,7 @@ enum CompileJobStatus {
   success
   error
   timeout
+  cancelled
 }
 
 enum TemplateCategory {
@@ -371,6 +372,9 @@ model CompileJob {
   // necesaria para invocar `synctex` contra el .synctex.gz correspondiente.
   workspacePath    String?
   pdfRelativePath  String?
+  // Resumen de lo compilado (ver apps/api/src/modules/compile/reuse.ts): si no
+  // cambia, se reutiliza el resultado en vez de volver a compilar.
+  inputHash        String?
   requestedById String?
   requestedBy   User?            @relation(fields: [requestedById], references: [id], onDelete: SetNull)
   startedAt    DateTime?
