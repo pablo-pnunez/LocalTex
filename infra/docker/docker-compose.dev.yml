@@ -10,6 +10,8 @@
 # reconstruye con `--build`.
 services:
   api:
+    build:
+      target: build
     command: ["pnpm", "--filter", "@localtex/api", "dev"]
     volumes:
       - ../../apps/api/src:/repo/apps/api/src:ro
@@ -19,6 +21,8 @@ services:
       WEB_URL: http://localhost:${WEB_DEV_PORT:-6001}
 
   collab:
+    build:
+      target: build
     command: ["pnpm", "--filter", "@localtex/collab", "dev"]
     volumes:
       - ../../apps/collab/src:/repo/apps/collab/src:ro

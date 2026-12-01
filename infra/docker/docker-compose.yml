@@ -56,6 +56,7 @@ services:
       context: ../..
       dockerfile: infra/docker/api.Dockerfile
     restart: unless-stopped
+    init: true # reenvía las señales de parada a node
     env_file: ../../.env
     environment:
       API_PORT: 4000
@@ -77,6 +78,7 @@ services:
       context: ../..
       dockerfile: infra/docker/collab.Dockerfile
     restart: unless-stopped
+    init: true # reenvía las señales de parada a node
     env_file: ../../.env
     environment:
       COLLAB_PORT: 4001
@@ -93,6 +95,10 @@ services:
       context: ../..
       dockerfile: infra/docker/compiler.Dockerfile
     restart: unless-stopped
+    # Un proceso init recoge los de TeX que quedan huérfanos al matar una
+    # compilación (cancelada o fuera de tiempo): si no, se acumulan como
+    # zombis hasta agotar pids_limit.
+    init: true
     # Ejecuta documentos de usuarios (LaTeX puede leer ficheros y ejecutar
     # código), así que NO usa env_file: nunca debe recibir contraseñas ni claves.
     environment:
