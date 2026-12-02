@@ -1,0 +1,11 @@
+name: Sugerencia o mejora
+description: Una idea para mejorar LocalTex
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: ¿Qué te gustaría que hiciera?
+      description: Cuéntanos la idea y qué problema resolvería.
+    validations:
+      required: true
