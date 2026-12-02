@@ -3,7 +3,19 @@ import { MAX_COMPILE_SECONDS, type InstanceSettings, type UpdateInstanceSettings
 
 const MAX_INT = 2147483647;
 
-const GROUPS = [
+type Key = keyof InstanceSettings;
+
+interface FieldDef {
+  key: Key;
+  label: string;
+  description: string;
+  unit: string;
+  offLabel: string;
+  min: number;
+  max: number;
+}
+
+const GROUPS: { title: string; fields: FieldDef[] }[] = [
   {
     title: "Proyectos y almacenamiento",
     fields: [
@@ -50,10 +62,9 @@ const GROUPS = [
       }
     ]
   }
-] as const;
+];
 
-const FIELDS = GROUPS.flatMap((g) => g.fields);
-type Key = (typeof FIELDS)[number]["key"];
+const FIELDS: FieldDef[] = GROUPS.flatMap((g) => g.fields);
 interface FieldState {
   limited: boolean;
   value: string;
@@ -66,7 +77,7 @@ const fromSettings = (settings: InstanceSettings): FormState =>
   ) as FormState;
 
 /** El valor que se enviaría para un campo, o `undefined` si el número escrito no es válido. */
-function toValue(field: (typeof FIELDS)[number], state: FieldState): number | null | undefined {
+function toValue(field: FieldDef, state: FieldState): number | null | undefined {
   if (!state.limited) return null;
   const n = Number(state.value);
   if (state.value === "" || !Number.isInteger(n) || n < field.min || n > field.max) return undefined;
