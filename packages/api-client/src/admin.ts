@@ -19,6 +19,15 @@ export function updateUser(userId: string, changes: UpdateAdminUserRequest): Pro
   return apiRequest<AdminUser>(`/admin/users/${userId}`, { method: "PATCH", body: changes });
 }
 
+export function deleteUser(userId: string): Promise<void> {
+  return apiRequest<void>(`/admin/users/${userId}`, { method: "DELETE" });
+}
+
+/** Todos los proyectos propios de la cuenta como .zip (Blob). */
+export function exportUserZip(userId: string): Promise<Blob> {
+  return apiRequest<Blob>(`/admin/users/${userId}/export-zip`);
+}
+
 export function getSettings(): Promise<InstanceSettings> {
   return apiRequest<InstanceSettings>("/admin/settings");
 }

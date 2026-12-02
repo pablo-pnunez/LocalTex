@@ -10,7 +10,7 @@ import { requireProjectEditor, requireProjectMember, requireProjectOwner } from 
 import { AppError } from "../../errors.js";
 import * as projects from "./service.js";
 import { createProjectFromZip } from "./import-zip.js";
-import * as files from "../files/service.js";
+import { addProjectToZip, exportUserProjectsZip } from "./export-zip.js";
 import AdmZip from "adm-zip";
 
 export async function projectRoutes(app: FastifyInstance) {
@@ -38,6 +38,12 @@ export async function projectRoutes(app: FastifyInstance) {
     return reply.status(201).send(project);
   });
 
+  // Todos los proyectos propios del usuario en un .zip (una carpeta por proyecto).
+  app.get("/projects/export-zip", async (req, reply) => {
+    reply.header("Content-Type", "application/zip");
+    return reply.send(await exportUserProjectsZip(req.userId));
+  });
+
   app.get("/projects/:id", { preHandler: requireProjectMember }, async (req: any) =>
     projects.getProject(req.params.id)
   );
@@ -45,14 +51,7 @@ export async function projectRoutes(app: FastifyInstance) {
   // Descarga el proyecto entero como .zip (mismas rutas relativas que en el árbol de ficheros).
   app.get("/projects/:id/download-zip", { preHandler: requireProjectMember }, async (req: any, reply) => {
     const zip = new AdmZip();
-    for (const file of await files.listFiles(req.params.id)) {
-      // Los .keep son marcadores de carpeta vacía: se exportan como entrada de directorio.
-      if (file.path.endsWith("/.keep")) {
-        zip.addFile(file.path.slice(0, -".keep".length), Buffer.alloc(0));
-        continue;
-      }
-      zip.addFile(file.path, await files.getFileContent(req.params.id, file.id));
-    }
+    await addProjectToZip(zip, req.params.id);
     reply.header("Content-Type", "application/zip");
     return reply.send(zip.toBuffer());
   });

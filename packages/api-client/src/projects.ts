@@ -19,6 +19,8 @@ export const projectsApi = {
   thumbnailBlob: (thumbnailUrl: string): Promise<Blob> => apiRequest(thumbnailUrl),
   /** Todo el proyecto como .zip (Blob). */
   downloadZip: (id: string): Promise<Blob> => apiRequest(`/projects/${id}/download-zip`),
+  /** Todos los proyectos propios del usuario como .zip, una carpeta por proyecto (Blob). */
+  exportAllZip: (): Promise<Blob> => apiRequest("/projects/export-zip"),
   members: (id: string): Promise<ProjectMember[]> => apiRequest(`/projects/${id}/members`),
   invite: (id: string, input: CreateInvitationRequest): Promise<Invitation> =>
     apiRequest(`/projects/${id}/invitations`, { method: "POST", body: input }),

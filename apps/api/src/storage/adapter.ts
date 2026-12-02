@@ -20,6 +20,8 @@ export interface StorageAdapter {
   deleteFile(key: string): Promise<void>;
   /** Todos los ficheros almacenados. Solo para tareas de mantenimiento (ver scripts/storage-orphans.ts). */
   list(): Promise<StorageEntry[]>;
+  /** Tamaño de cada clave dada; las que no existen se omiten. No recorre el resto del almacenamiento. */
+  sizes(keys: string[]): Promise<Map<string, number>>;
   moveFile(fromKey: string, toKey: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   /** Copia un fichero ya almacenado a una ruta absoluta fuera del storage (p.ej. un workspace de compilación). */

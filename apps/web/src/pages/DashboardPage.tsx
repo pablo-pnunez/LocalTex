@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { projectsApi, quotaApi, ApiError } from "@localtex/api-client";
+import { projectsApi, ApiError } from "@localtex/api-client";
 import type { Project } from "@localtex/shared-types";
 import { useAuthStore } from "../state/auth-store.js";
 import { AppHeader } from "../components/AppHeader.js";
@@ -9,7 +9,7 @@ import { NewProjectStrip } from "../components/NewProjectStrip.js";
 import { ProjectShelf, type ShelfView } from "../components/ProjectShelf.js";
 import { PromptDialog } from "../components/PromptDialog.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
-import { formatLimit, formatMb, formatSeconds } from "../lib/format-quota.js";
+import { saveBlob } from "../lib/save-blob.js";
 
 type OwnerFilter = "all" | "mine" | "shared";
 
@@ -46,12 +46,6 @@ export function DashboardPage() {
     queryFn: projectsApi.list
   });
 
-  const { data: quota } = useQuery({ queryKey: ["quota"], queryFn: quotaApi.getMine, staleTime: 0 });
-  const hasLimits =
-    quota &&
-    [quota.projects.limit, quota.storage.limitBytes, quota.compile.maxConcurrent, quota.compile.maxSeconds].some(
-      (limit) => limit !== null
-    );
 
   const invalidateProjects = () => {
     void queryClient.invalidateQueries({ queryKey: ["quota"] });
@@ -73,7 +67,11 @@ export function DashboardPage() {
     onSuccess: invalidateProjects
   });
 
-  const actionError = renameProject.error ?? deleteProject.error;
+  const exportAll = useMutation({
+    mutationFn: async () => saveBlob(await projectsApi.exportAllZip(), "mis-proyectos.zip")
+  });
+
+  const actionError = renameProject.error ?? deleteProject.error ?? exportAll.error;
 
   const visibleProjects = projects?.filter(
     (p) =>
@@ -100,6 +98,9 @@ export function DashboardPage() {
         <div className="shelf-toolbar">
           <h1>Tus proyectos</h1>
           <div className="shelf-toolbar-controls">
+            <button type="button" disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
+              {exportAll.isPending ? "Exportando..." : "Exportar mis proyectos"}
+            </button>
             <div className="shelf-segmented" role="group" aria-label="Filtrar por propietario">
               {FILTERS.map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
@@ -152,25 +153,6 @@ export function DashboardPage() {
           />
         )}
 
-        {hasLimits && (
-          <footer className="shelf-quota">
-            <span>
-              Proyectos propios: <strong>{quota.projects.used}</strong> (
-              {formatLimit(quota.projects.limit, (n) => `máximo ${n}`)})
-            </span>
-            <span>
-              Almacenamiento: <strong>{formatMb(quota.storage.usedBytes)}</strong> (
-              {formatLimit(quota.storage.limitBytes, (bytes) => `máximo ${formatMb(bytes)}`)})
-            </span>
-            <span>
-              Compilación:{" "}
-              <strong>
-                {formatLimit(quota.compile.maxConcurrent, (n) => `${n} a la vez`)},{" "}
-                {formatSeconds(quota.compile.maxSeconds)}
-              </strong>
-            </span>
-          </footer>
-        )}
       </main>
 
       {renameTarget && (

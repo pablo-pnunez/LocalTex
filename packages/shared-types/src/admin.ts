@@ -12,6 +12,8 @@ export const adminUserSchema = z.object({
   disabledAt: z.string().datetime().nullable(),
   projectCount: z.number().int(),
   storageBytes: z.number().int(),
+  /** Lo que ocupa fuera de la cuota: caché de compilación, historial de versiones y PDF/miniaturas. */
+  extraStorage: z.object({ cacheBytes: z.number().int(), versionsBytes: z.number().int(), resultsBytes: z.number().int() }),
   maxProjects: userQuotaOverrideSchema,
   maxStorageMb: userQuotaOverrideSchema,
   maxConcurrentCompiles: userQuotaOverrideSchema,

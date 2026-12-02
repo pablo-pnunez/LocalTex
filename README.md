@@ -161,6 +161,8 @@ pnpm admin:set-role tu@email.com admin       # o ascender una cuenta existente (
 Desde **Administración** (en el panel de proyectos, visible solo para administradores) se puede:
 
 - Ver las cuentas y desactivarlas o reactivarlas. Desactivar cierra sus sesiones y conserva sus proyectos. A un administrador hay que retirarle antes el rol.
+- Exportar los proyectos de una cuenta en un `.zip` (una carpeta por proyecto). Cada usuario puede hacer lo mismo con los suyos desde «Exportar mis proyectos».
+- Eliminar una cuenta ya desactivada (nunca un administrador). Borra de forma permanente todos sus proyectos, también los compartidos con otros usuarios, junto con sus ficheros, versiones y comentarios.
 - Crear cuentas. Las invitaciones a un proyecto solo sirven a quien ya tiene cuenta o puede entrar por Keycloak.
 - Fijar cuotas de proyectos, almacenamiento y compilación, por defecto y por usuario.
 

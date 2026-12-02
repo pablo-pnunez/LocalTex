@@ -54,6 +54,18 @@ export class LocalFsAdapter implements StorageAdapter {
     return entries;
   }
 
+  async sizes(keys: string[]): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    for (const key of keys) {
+      try {
+        result.set(key, (await stat(this.resolveKey(key))).size);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+    }
+    return result;
+  }
+
   async moveFile(fromKey: string, toKey: string): Promise<void> {
     const from = this.resolveKey(fromKey);
     const to = this.resolveKey(toKey);
