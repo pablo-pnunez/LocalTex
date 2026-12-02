@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">
+  <title>localtex-logo</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path id="Fondo" d="M116 0 L396 0 C460.065 0 512 51.935 512 116 L512 396 C512 460.065 460.065 512 396 512 L116 512 C51.935 512 0 460.065 0 396 L0 116 C0 51.935 51.935 0 116 0 Z" fill="#1f7a4a"/>
+    <polygon id="L" points="120,112 194,112 194,326 392,326 392,400 120,400" fill="#ffffff"/>
+    <polygon id="T" points="224,150 392,150 392,224 345,224 345,296 271,296 271,224 224,224" fill="#8ee0b3"/>
+  </g>
+</svg>
