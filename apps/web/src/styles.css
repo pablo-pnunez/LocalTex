@@ -1779,6 +1779,9 @@ a {
   /* Sin barra de scroll visible: ocupaba alto y cortaba las pestañas. Se
      desplaza con la rueda (ver EditorTabs.tsx) o arrastrando en táctil. */
   scrollbar-width: none;
+  /* El texto de las pestañas no se selecciona: arrastrar sirve para desplazar. */
+  user-select: none;
+  -webkit-user-select: none;
   border-bottom: 1px solid var(--border);
   background: var(--bg-subtle);
   flex-shrink: 0;
@@ -1788,7 +1791,6 @@ a {
 }
 .editor-tabs-dragging {
   cursor: grabbing;
-  user-select: none;
 }
 .editor-tabs-dragging .editor-tab {
   cursor: grabbing;
