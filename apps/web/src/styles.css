@@ -1776,9 +1776,15 @@ a {
   gap: 2px;
   padding: 0 0.35rem;
   overflow-x: auto;
+  /* Sin barra de scroll visible: ocupaba alto y cortaba las pestañas. Se
+     desplaza con la rueda (ver EditorTabs.tsx) o arrastrando en táctil. */
+  scrollbar-width: none;
   border-bottom: 1px solid var(--border);
   background: var(--bg-subtle);
   flex-shrink: 0;
+}
+.editor-tabs::-webkit-scrollbar {
+  display: none;
 }
 .editor-tabs-empty {
   min-height: var(--editor-tabs-height);
@@ -2616,6 +2622,8 @@ body.resizing-columns iframe {
   gap: 0.4rem;
 }
 .version-item {
+  box-sizing: border-box;
+  min-width: 0;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2627,10 +2635,17 @@ body.resizing-columns iframe {
 }
 .version-meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 0.5rem;
 }
+.version-meta strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .version-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -2648,13 +2663,20 @@ body.resizing-columns iframe {
   font-size: 0.75rem;
   margin: 0.15rem 0 0.4rem;
 }
+.version-sub {
+  overflow-wrap: anywhere;
+}
 .version-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 .version-actions button {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.75rem;
   padding: 0.25rem 0.6rem;
+  white-space: nowrap;
 }
 /* Vista de diferencias entre versiones — pestaña central (ver VersionDiffView.tsx) */
 .diff-split {
