@@ -1843,11 +1843,10 @@ a {
   background: var(--border);
 }
 .editor-tab-menu {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 0.2rem;
-  z-index: 20;
+  /* Se pinta en un portal sobre <body> con coordenadas del cursor: dentro de
+     la barra de pestañas (overflow) quedaría recortado. */
+  position: fixed;
+  z-index: 1000;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1856,6 +1855,11 @@ a {
   min-width: 11rem;
   display: flex;
   flex-direction: column;
+}
+.editor-tab-menu-separator {
+  height: 1px;
+  margin: 0.25rem 0;
+  background: var(--border);
 }
 .editor-tab-menu button {
   justify-content: flex-start;
@@ -1868,6 +1872,9 @@ a {
   color: var(--text);
   white-space: nowrap;
   text-align: left;
+}
+.editor-tab-menu button:disabled {
+  opacity: 0.4;
 }
 .editor-tab-menu button:hover:not(:disabled) {
   background: var(--bg-subtle);

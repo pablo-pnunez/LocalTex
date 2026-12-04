@@ -382,6 +382,11 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     closeTabsMatching((t) => toClose.has(t.id));
   }
 
+  function closeTabsToLeft(id: string) {
+    const toClose = new Set(tabs.slice(0, tabs.findIndex((t) => t.id === id)).map((t) => t.id));
+    closeTabsMatching((t) => toClose.has(t.id));
+  }
+
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? null, [tabs, activeTabId]);
   // Id del fichero "de contexto" para los paneles de Comentarios/Historial y
   // para el editor central — el propio fichero en una pestaña de fichero, o
@@ -417,7 +422,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
         const path = visibleFiles.find((f) => f.id === t.fileId)?.path ?? "…";
         const name = path.split("/").pop() ?? path;
         if (t.kind === "diff") return { id: t.id, label: `Diff: ${name}`, title: `${t.fromLabel} → ${t.toLabel}` };
-        return { id: t.id, label: name, title: path };
+        return { id: t.id, label: name, title: path, path };
       }),
     [tabs, visibleFiles]
   );
@@ -1136,6 +1141,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
             onClose={closeTab}
             onCloseOthers={closeOtherTabs}
             onCloseToRight={closeTabsToRight}
+            onCloseToLeft={closeTabsToLeft}
             onCloseAll={closeAllTabs}
           />
           {activeTab?.kind === "file" && isTextFile && (

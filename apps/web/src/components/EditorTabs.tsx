@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface TabDescriptor {
   id: string;
   label: string;
   title?: string;
+  /** Ruta del fichero, si la pestaña es de un fichero — habilita "Copiar ruta" en el menú. */
+  path?: string;
 }
 
 interface EditorTabsProps {
@@ -13,11 +16,13 @@ interface EditorTabsProps {
   onClose: (id: string) => void;
   onCloseOthers: (id: string) => void;
   onCloseToRight: (id: string) => void;
+  onCloseToLeft: (id: string) => void;
   onCloseAll: () => void;
 }
 
-export function EditorTabs({ tabs, activeTabId, onSelect, onClose, onCloseOthers, onCloseToRight, onCloseAll }: EditorTabsProps) {
-  const [menuTabId, setMenuTabId] = useState<string | null>(null);
+export function EditorTabs({ tabs, activeTabId, onSelect, onClose, onCloseOthers, onCloseToRight, onCloseToLeft, onCloseAll }: EditorTabsProps) {
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ startX: 0, startScroll: 0, active: false, moved: false });
   const [dragging, setDragging] = useState(false);
@@ -79,92 +84,127 @@ export function EditorTabs({ tabs, activeTabId, onSelect, onClose, onCloseOthers
     }
   }
 
-  // Cierra el menú contextual "⋮" de una pestaña al hacer clic fuera.
+  // El menú contextual se cierra al hacer clic fuera, con Escape, al
+  // desplazar o redimensionar, o al perder el foco la ventana.
   useEffect(() => {
-    if (!menuTabId) return;
-    function onDocClick() {
-      setMenuTabId(null);
+    if (!menu) return;
+    const close = () => setMenu(null);
+    function onMouseDown(e: MouseEvent) {
+      if (!menuRef.current?.contains(e.target as Node)) close();
     }
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [menuTabId]);
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") close();
+    }
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    document.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+      document.removeEventListener("scroll", close, true);
+    };
+  }, [menu]);
+
+  // Mantiene el menú dentro de la ventana (si el clic fue cerca del borde).
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!menu || !el) return;
+    const { width, height } = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`;
+  }, [menu]);
 
   if (tabs.length === 0) return <div className="editor-tabs editor-tabs-empty" />;
 
+  const menuIndex = menu ? tabs.findIndex((t) => t.id === menu.tabId) : -1;
+  const menuTab = menuIndex >= 0 ? tabs[menuIndex]! : null;
+
+  function run(action: () => void) {
+    action();
+    setMenu(null);
+  }
+
   return (
-    <div
-      className={dragging ? "editor-tabs editor-tabs-dragging" : "editor-tabs"}
-      ref={barRef}
-      onWheel={onWheel}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onClickCapture={onClickCapture}
-    >
-      {tabs.map((tab, index) => (
-        <div
-          key={tab.id}
-          className={tab.id === activeTabId ? "editor-tab editor-tab-active" : "editor-tab"}
-          title={tab.title ?? tab.label}
-          onClick={() => onSelect(tab.id)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenuTabId(tab.id);
-          }}
-        >
-          <span className="editor-tab-name">{tab.label}</span>
-          <button
-            className="editor-tab-close"
-            aria-label={`Cerrar ${tab.label}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose(tab.id);
+    <>
+      <div
+        className={dragging ? "editor-tabs editor-tabs-dragging" : "editor-tabs"}
+        ref={barRef}
+        onWheel={onWheel}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onClickCapture={onClickCapture}
+      >
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={tab.id === activeTabId ? "editor-tab editor-tab-active" : "editor-tab"}
+            title={tab.title ?? tab.label}
+            onClick={() => onSelect(tab.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
             }}
           >
-            ×
-          </button>
+            <span className="editor-tab-name">{tab.label}</span>
+            <button
+              className="editor-tab-close"
+              aria-label={`Cerrar ${tab.label}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose(tab.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
 
-          {menuTabId === tab.id && (
-            <div className="editor-tab-menu" onClick={(e) => e.stopPropagation()}>
-              <button
-                onClick={() => {
-                  onClose(tab.id);
-                  setMenuTabId(null);
-                }}
-              >
-                Cerrar
-              </button>
-              <button
-                onClick={() => {
-                  onCloseOthers(tab.id);
-                  setMenuTabId(null);
-                }}
-                disabled={tabs.length <= 1}
-              >
-                Cerrar las demás
-              </button>
-              <button
-                onClick={() => {
-                  onCloseToRight(tab.id);
-                  setMenuTabId(null);
-                }}
-                disabled={index === tabs.length - 1}
-              >
-                Cerrar las de la derecha
-              </button>
-              <button
-                onClick={() => {
-                  onCloseAll();
-                  setMenuTabId(null);
-                }}
-              >
-                Cerrar todas
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
+      {menu && menuTab &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="editor-tab-menu"
+            role="menu"
+            style={{ left: menu.x, top: menu.y }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <button role="menuitem" onClick={() => run(() => onClose(menuTab.id))}>
+              Cerrar
+            </button>
+            <button role="menuitem" onClick={() => run(() => onCloseOthers(menuTab.id))} disabled={tabs.length <= 1}>
+              Cerrar las demás
+            </button>
+            <button role="menuitem" onClick={() => run(() => onCloseToLeft(menuTab.id))} disabled={menuIndex === 0}>
+              Cerrar las de la izquierda
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => run(() => onCloseToRight(menuTab.id))}
+              disabled={menuIndex === tabs.length - 1}
+            >
+              Cerrar las de la derecha
+            </button>
+            <button role="menuitem" onClick={() => run(onCloseAll)}>
+              Cerrar todas
+            </button>
+            {menuTab.path && (
+              <>
+                <div className="editor-tab-menu-separator" role="separator" />
+                <button role="menuitem" onClick={() => run(() => void navigator.clipboard?.writeText(menuTab.path!))}>
+                  Copiar ruta
+                </button>
+              </>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
   );
 }
