@@ -6,6 +6,11 @@ export function isOidcEnabled(): boolean {
   return Boolean(env.KEYCLOAK_ISSUER && env.KEYCLOAK_CLIENT_ID && env.KEYCLOAK_CLIENT_SECRET && env.OIDC_REDIRECT_URI);
 }
 
+/** ¿Se admite el acceso con email y contraseña? Siempre, salvo que haya Keycloak y `PASSWORD_LOGIN=false`. */
+export function isPasswordLoginEnabled(): boolean {
+  return env.PASSWORD_LOGIN || !isOidcEnabled();
+}
+
 let configPromise: Promise<client.Configuration> | null = null;
 
 /** Discovery cacheado; si falla (Keycloak caído) se descarta para reintentar en la siguiente petición. */
@@ -32,7 +37,15 @@ export interface OidcLoginState {
   returnTo: string;
 }
 
-export async function buildAuthorizationUrl(returnTo: string): Promise<{ url: URL; loginState: OidcLoginState }> {
+/**
+ * `changePassword` añade `kc_action=UPDATE_PASSWORD`: Keycloak, tras autenticar
+ * (o reutilizar la sesión SSO), muestra su pantalla de cambio de contraseña y
+ * después vuelve al callback habitual.
+ */
+export async function buildAuthorizationUrl(
+  returnTo: string,
+  { changePassword = false }: { changePassword?: boolean } = {}
+): Promise<{ url: URL; loginState: OidcLoginState }> {
   const config = await getConfig();
   const codeVerifier = client.randomPKCECodeVerifier();
   const state = client.randomState();
@@ -44,7 +57,8 @@ export async function buildAuthorizationUrl(returnTo: string): Promise<{ url: UR
     code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
     code_challenge_method: "S256",
     state,
-    nonce
+    nonce,
+    ...(changePassword ? { kc_action: "UPDATE_PASSWORD" } : {})
   });
 
   return { url, loginState: { state, nonce, codeVerifier, returnTo } };

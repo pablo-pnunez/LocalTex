@@ -5,6 +5,7 @@ import { authApi, quotaApi } from "@localtex/api-client";
 import { useAuthStore } from "../state/auth-store.js";
 import { useThemeStore, type Theme } from "../lib/theme.js";
 import { FEEDBACK_LINKS } from "../lib/feedback.js";
+import { useAuthConfig } from "../lib/use-auth-config.js";
 import { formatLimit, formatMb, formatSeconds } from "../lib/format-quota.js";
 import { ChevronDownIcon, LogoutIcon, MoonIcon, SunIcon } from "./icons.js";
 import { Logo } from "./Logo.js";
@@ -22,12 +23,13 @@ const initials = (name: string) =>
     .map((part) => part[0]!.toUpperCase())
     .join("");
 
-/** Menú de la cuenta: cuotas, tema y cierre de sesión. */
+/** Menú de la cuenta: cuotas, cambio de contraseña (Keycloak), tema y cierre de sesión. */
 function AccountMenu() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggle);
+  const oidcEnabled = useAuthConfig()?.oidcEnabled ?? false;
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const { data: quota } = useQuery({ queryKey: ["quota"], queryFn: quotaApi.getMine, staleTime: 0, enabled: open });
@@ -118,6 +120,17 @@ function AccountMenu() {
                   <small> · {formatSeconds(quota.compile.maxSeconds)}</small>
                 </span>
               </div>
+            </section>
+          )}
+
+          {oidcEnabled && (
+            <section className="account-section" aria-label="Seguridad">
+              <h2>Seguridad</h2>
+              {/* Navegación completa: la API redirige a Keycloak con kc_action=UPDATE_PASSWORD. */}
+              <a className="account-link" href={authApi.oidcLoginUrl("/", { changePassword: true })}>
+                <span>Cambiar contraseña</span>
+                <small>En Keycloak</small>
+              </a>
             </section>
           )}
 

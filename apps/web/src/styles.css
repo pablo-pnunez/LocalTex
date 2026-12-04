@@ -954,6 +954,11 @@ a {
   background: var(--brand);
   color: #fff;
 }
+.form-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
 .account-link {
   display: flex;
   justify-content: space-between;

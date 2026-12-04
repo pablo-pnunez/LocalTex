@@ -38,20 +38,23 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Iniciar sesión">
-      <form onSubmit={onSubmit}>
-        <label>
-          Email
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Contraseña
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {error && <p className="form-error">{error}</p>}
-        <button type="submit" className="primary-button" disabled={loading}>
-          {loading ? "Entrando..." : "Entrar"}
-        </button>
-      </form>
+      {error && !config?.passwordLoginEnabled && <p className="form-error">{error}</p>}
+      {config?.passwordLoginEnabled && (
+        <form onSubmit={onSubmit}>
+          <label>
+            Email
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label>
+            Contraseña
+            <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          {error && <p className="form-error">{error}</p>}
+          <button type="submit" className="primary-button" disabled={loading}>
+            {loading ? "Entrando..." : "Entrar"}
+          </button>
+        </form>
+      )}
       {config?.oidcEnabled && (
         <a className="oidc-button" href={authApi.oidcLoginUrl(searchParams.get("returnTo") ?? undefined)}>
           Entrar con Keycloak

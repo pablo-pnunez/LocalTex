@@ -8,6 +8,7 @@ import { prisma } from "@localtex/db";
 import { createUserRequestSchema } from "@localtex/shared-types";
 import { findUserByEmail } from "../modules/auth/users.js";
 import { hashPassword } from "../modules/auth/password.js";
+import { isPasswordLoginEnabled } from "../modules/auth/oidc.js";
 
 const USAGE = 'Uso: create-admin <email> "<nombre>"';
 
@@ -32,14 +33,16 @@ async function main() {
   const [email, name, ...rest] = process.argv.slice(2);
   if (!email || !name || rest.length > 0) throw new Error(USAGE);
 
-  const parsed = createUserRequestSchema.safeParse({ email, name, password: await askPassword() });
+  // Con el acceso por contraseña desactivado la cuenta no lleva ninguna: entrará por Keycloak, vinculada por email.
+  const withPassword = isPasswordLoginEnabled();
+  const parsed = createUserRequestSchema.safeParse({ email, name, password: withPassword ? await askPassword() : undefined });
   if (!parsed.success) throw new Error(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n"));
   const { password, ...data } = parsed.data;
 
   if (await findUserByEmail(data.email)) {
     throw new Error(`Ya existe una cuenta con "${data.email}": usa "pnpm admin:set-role ${data.email} admin"`);
   }
-  await prisma.user.create({ data: { ...data, role: "admin", passwordHash: await hashPassword(password!) } });
+  await prisma.user.create({ data: { ...data, role: "admin", passwordHash: withPassword ? await hashPassword(password!) : null } });
   console.log(`Administrador creado: ${data.name} <${data.email}>`);
 }
 

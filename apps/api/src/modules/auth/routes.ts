@@ -4,7 +4,13 @@ import { env } from "../../env.js";
 import { authenticate } from "../../plugins/authenticate.js";
 import { AccountDisabledError, getUserById, loginUser, loginWithOidc, logoutSession, refreshSession } from "./service.js";
 import { clearLoginAttempts, registerLoginAttempt } from "./login-limiter.js";
-import { buildAuthorizationUrl, completeAuthorization, isOidcEnabled, type OidcLoginState } from "./oidc.js";
+import {
+  buildAuthorizationUrl,
+  completeAuthorization,
+  isOidcEnabled,
+  isPasswordLoginEnabled,
+  type OidcLoginState
+} from "./oidc.js";
 
 const REFRESH_COOKIE = "localtex_refresh_token";
 const OIDC_COOKIE = "localtex_oidc_state";
@@ -30,6 +36,9 @@ function clearRefreshCookie(reply: FastifyReply) {
 
 export async function authRoutes(app: FastifyInstance) {
   app.post("/auth/login", async (req, reply) => {
+    if (!isPasswordLoginEnabled()) {
+      return reply.status(403).send({ error: "El acceso con contraseña está desactivado: usa Keycloak" });
+    }
     const body = loginRequestSchema.parse(req.body);
     const wait = registerLoginAttempt(req.ip, body.email);
     if (wait !== null) {
@@ -65,13 +74,18 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.status(204).send();
   });
 
-  app.get("/auth/config", async (): Promise<AuthConfig> => ({ oidcEnabled: isOidcEnabled() }));
+  app.get("/auth/config", async (): Promise<AuthConfig> => ({
+    oidcEnabled: isOidcEnabled(),
+    passwordLoginEnabled: isPasswordLoginEnabled()
+  }));
 
   app.get("/auth/oidc/login", async (req, reply) => {
     if (!isOidcEnabled()) return reply.status(404).send({ error: "Login con Keycloak no configurado" });
 
-    const { returnTo } = req.query as { returnTo?: string };
-    const { url, loginState } = await buildAuthorizationUrl(sanitizeReturnTo(returnTo));
+    const { returnTo, action } = req.query as { returnTo?: string; action?: string };
+    const { url, loginState } = await buildAuthorizationUrl(sanitizeReturnTo(returnTo), {
+      changePassword: action === "change-password"
+    });
     reply.setCookie(OIDC_COOKIE, JSON.stringify(loginState), {
       httpOnly: true,
       sameSite: "lax", // el callback es una navegación top-level GET, lax la envía

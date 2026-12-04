@@ -24,6 +24,9 @@ const envSchema = z.object({
   OIDC_REDIRECT_URI: optionalVar(z.string().url()),
   // Solo para desarrollo: permite un issuer http:// (Keycloak sin TLS). Por defecto desactivado.
   OIDC_ALLOW_INSECURE_HTTP: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  // Con Keycloak configurado, "false" desactiva el acceso con email y contraseña: solo se entra por Keycloak.
+  // Sin Keycloak se ignora (si no, nadie podría entrar).
+  PASSWORD_LOGIN: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   WEB_URL: z.string().url().default("http://localhost:5173"),
   // Otros orígenes desde los que se puede usar la API, además de WEB_URL (separados por comas).
   CORS_ORIGINS: z.string().default(""),

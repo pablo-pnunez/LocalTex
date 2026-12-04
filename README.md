@@ -149,6 +149,8 @@ No hay registro público. Una cuenta se crea:
 - **Por Keycloak**, automáticamente la primera vez que alguien entra (si está configurado).
 - **Por un administrador**, desde Administración → Crear usuario. Sin contraseña, esa persona solo puede entrar por Keycloak, con el mismo email.
 
+Para que **solo** se pueda entrar por Keycloak, pon `PASSWORD_LOGIN=false` en el `.env` (requiere Keycloak configurado; sin él se ignora, para que nadie se quede fuera) y reinicia la API. El formulario de contraseña desaparece, `POST /auth/login` responde 403 y las cuentas nuevas se crean sin contraseña (`admin:create` también). Con Keycloak configurado, el menú de usuario incluye **Cambiar contraseña**, que lleva a la pantalla de cambio de Keycloak y devuelve a LocalTex al terminar.
+
 El primer administrador se crea en el servidor, con los contenedores levantados:
 
 ```bash

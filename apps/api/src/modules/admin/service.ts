@@ -4,7 +4,7 @@ import { AppError } from "../../errors.js";
 import { closeUserCompileSockets } from "../compile/ws.js";
 import { storageUsedBytes } from "../quotas/service.js";
 import { extraStorageByOwner, NO_EXTRA_STORAGE, type ExtraStorage } from "./extra-storage.js";
-import { isOidcEnabled } from "../auth/oidc.js";
+import { isOidcEnabled, isPasswordLoginEnabled } from "../auth/oidc.js";
 import { hashPassword } from "../auth/password.js";
 import { deleteProject } from "../projects/service.js";
 import { exportUserProjectsZip } from "../projects/export-zip.js";
@@ -73,7 +73,8 @@ export async function createUser({ name, email, password }: CreateUserRequest): 
   const existing = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM users WHERE lower(email) = ${email}`;
   if (existing.length > 0) throw duplicate;
 
-  const passwordHash = password ? await hashPassword(password) : null;
+  // Con el acceso por contraseña desactivado, la cuenta nace sin ella (entra por Keycloak, por email).
+  const passwordHash = password && isPasswordLoginEnabled() ? await hashPassword(password) : null;
   try {
     const user = await prisma.user.create({ data: { name, email, passwordHash }, select: adminUserSelect });
     return toAdminUser(user, 0, NO_EXTRA_STORAGE);

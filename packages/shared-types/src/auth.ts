@@ -19,6 +19,8 @@ export type AuthUser = z.infer<typeof authUserSchema>;
 /** Respuesta pública de GET /auth/config: qué opciones de acceso ofrecer. */
 export interface AuthConfig {
   oidcEnabled: boolean;
+  /** false: solo se entra por Keycloak y no hay que mostrar el formulario de contraseña. */
+  passwordLoginEnabled: boolean;
 }
 
 export const authResponseSchema = z.object({

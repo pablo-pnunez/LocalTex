@@ -12,8 +12,11 @@ export function getAuthConfig(): Promise<AuthConfig> {
 }
 
 /** URL a la que navegar (navegación completa, no fetch) para iniciar el login con Keycloak. */
-export function oidcLoginUrl(returnTo?: string): string {
-  const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+export function oidcLoginUrl(returnTo?: string, options: { changePassword?: boolean } = {}): string {
+  const params = new URLSearchParams();
+  if (returnTo) params.set("returnTo", returnTo);
+  if (options.changePassword) params.set("action", "change-password");
+  const query = params.size > 0 ? `?${params}` : "";
   return `${getApiBaseUrl()}/auth/oidc/login${query}`;
 }
 

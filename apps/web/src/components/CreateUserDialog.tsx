@@ -11,14 +11,16 @@ interface CreateUserDialogProps {
 }
 
 export function CreateUserDialog({ saving, error, onSubmit, onCancel }: CreateUserDialogProps) {
-  const oidcEnabled = useAuthConfig()?.oidcEnabled ?? false;
+  const config = useAuthConfig();
+  const oidcEnabled = config?.oidcEnabled ?? false;
+  const passwordLoginEnabled = config?.passwordLoginEnabled ?? true;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   function onFormSubmit(e: FormEvent) {
     e.preventDefault();
-    onSubmit({ name, email, password: password || undefined });
+    onSubmit({ name, email, password: passwordLoginEnabled ? password || undefined : undefined });
   }
 
   return (
@@ -32,17 +34,21 @@ export function CreateUserDialog({ saving, error, onSubmit, onCancel }: CreateUs
           Email
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label>
-          {oidcEnabled ? "Contraseña (vacía: solo podrá entrar por Keycloak)" : "Contraseña (mín. 8 caracteres)"}
-          <input
-            type="password"
-            autoComplete="new-password"
-            required={!oidcEnabled}
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        {passwordLoginEnabled ? (
+          <label>
+            {oidcEnabled ? "Contraseña (vacía: solo podrá entrar por Keycloak)" : "Contraseña (mín. 8 caracteres)"}
+            <input
+              type="password"
+              autoComplete="new-password"
+              required={!oidcEnabled}
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        ) : (
+          <p className="form-hint">Esta persona entrará por Keycloak con este mismo email.</p>
+        )}
         {error && <p className="form-error">{error}</p>}
         <div className="modal-actions">
           <button type="button" onClick={onCancel}>
