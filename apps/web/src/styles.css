@@ -1786,6 +1786,13 @@ a {
 .editor-tabs::-webkit-scrollbar {
   display: none;
 }
+.editor-tabs-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.editor-tabs-dragging .editor-tab {
+  cursor: grabbing;
+}
 .editor-tabs-empty {
   min-height: var(--editor-tabs-height);
 }
