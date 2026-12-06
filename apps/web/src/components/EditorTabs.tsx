@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { copyText } from "../lib/clipboard.js";
 
 export interface TabDescriptor {
   id: string;
@@ -197,7 +198,7 @@ export function EditorTabs({ tabs, activeTabId, onSelect, onClose, onCloseOthers
             {menuTab.path && (
               <>
                 <div className="editor-tab-menu-separator" role="separator" />
-                <button role="menuitem" onClick={() => run(() => void navigator.clipboard?.writeText(menuTab.path!))}>
+                <button role="menuitem" onClick={() => run(() => void copyText(menuTab.path!))}>
                   Copiar ruta
                 </button>
               </>

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectsApi } from "@localtex/api-client";
 import { COMPILE_ENGINES, type CompileEngine, type ProjectRole } from "@localtex/shared-types";
 import { Modal } from "./Modal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
+import { copyText } from "../lib/clipboard.js";
 
 const ENGINE_LABELS: Record<CompileEngine, string> = {
   pdflatex: "pdfLaTeX (por defecto)",
@@ -30,6 +31,8 @@ export function ProjectSettingsModal({ projectId, projectName, compileEngine, my
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimer = useRef<number | undefined>(undefined);
 
   const { data: members } = useQuery({ queryKey: ["members", projectId], queryFn: () => projectsApi.members(projectId) });
 
@@ -64,7 +67,10 @@ export function ProjectSettingsModal({ projectId, projectName, compileEngine, my
 
   const invite = useMutation({
     mutationFn: () => projectsApi.invite(projectId, { role: inviteRole }),
-    onSuccess: (invitation) => setInviteLink(`${window.location.origin}/join/${invitation.token}`)
+    onSuccess: (invitation) => {
+      setInviteLink(`${window.location.origin}/join/${invitation.token}`);
+      setCopyStatus("idle");
+    }
   });
 
   const deleteProject = useMutation({
@@ -74,8 +80,13 @@ export function ProjectSettingsModal({ projectId, projectName, compileEngine, my
 
   async function copyInviteLink() {
     if (!inviteLink) return;
-    await navigator.clipboard.writeText(inviteLink);
+    const ok = await copyText(inviteLink);
+    setCopyStatus(ok ? "copied" : "failed");
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyStatus("idle"), 2000);
   }
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   return (
     <Modal title="Ajustes del proyecto" subtitle={projectName} size="md" onClose={onClose}>
@@ -170,9 +181,14 @@ export function ProjectSettingsModal({ projectId, projectName, compileEngine, my
             <div className="invite-link-box">
               <input readOnly value={inviteLink} onFocus={(e) => e.target.select()} />
               <button className="primary-button" onClick={copyInviteLink}>
-                Copiar
+                {copyStatus === "copied" ? "¡Copiado!" : "Copiar"}
               </button>
             </div>
+          )}
+          {inviteLink && copyStatus === "failed" && (
+            <p className="field-hint" role="status">
+              No se pudo copiar automáticamente. Selecciona el enlace y cópialo con Ctrl+C.
+            </p>
           )}
         </section>
       )}
