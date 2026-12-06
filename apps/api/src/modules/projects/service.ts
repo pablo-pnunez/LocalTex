@@ -82,6 +82,7 @@ const BLANK_MAIN_TEX = `\\documentclass{article}
 
 \\begin{document}
 
+Escribe aquí tu documento.
 
 \\end{document}
 `;
