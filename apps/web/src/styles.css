@@ -2463,9 +2463,26 @@ body.resizing-columns iframe {
   font-weight: 700;
   border: 2px solid var(--bg-subtle);
   margin-left: -0.5rem;
+  padding: 0;
+  font-family: inherit;
+  position: relative;
+  transition: transform 0.12s ease;
 }
 .online-user-badge:first-child {
   margin-left: 0;
+}
+.online-user-badge:not(:disabled) {
+  cursor: pointer;
+}
+.online-user-badge:not(:disabled):hover,
+.online-user-badge:not(:disabled):focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--bg-subtle);
+  z-index: 1;
+}
+.online-user-badge:disabled {
+  cursor: default;
+  opacity: 1;
 }
 
 /* Cursores remotos: y-codemirror.next genera clases .cm-ySelection y variantes

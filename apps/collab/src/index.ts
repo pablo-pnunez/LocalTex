@@ -1,7 +1,7 @@
 import { Server } from "@hocuspocus/server";
 import jwt from "jsonwebtoken";
 import { prisma } from "@localtex/db";
-import { parseYjsDocName } from "@localtex/shared-types";
+import { parseYjsDocName, PRESENCE_DOC_FILE_ID } from "@localtex/shared-types";
 import { env } from "./env.js";
 import { databaseExtension } from "./persistence.js";
 import { startDisabledUserSweep } from "./disabled-users.js";
@@ -43,7 +43,9 @@ const server = Server.configure({
       throw new Error("No tienes acceso a este proyecto");
     }
 
-    connection.readOnly = membership.role === "viewer";
+    // El documento de presencia solo transporta awareness (quién está y
+    // dónde): nadie, ni siquiera un editor, puede escribir contenido en él.
+    connection.readOnly = membership.role === "viewer" || parsed.fileId === PRESENCE_DOC_FILE_ID;
 
     return { userId, role: membership.role };
   },

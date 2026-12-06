@@ -31,5 +31,21 @@ export function parseYjsDocName(docName: string): { projectId: string; fileId: s
   return { projectId, fileId };
 }
 
+/**
+ * Pseudo-fichero del documento de presencia de un proyecto: un Y.Doc vacío
+ * que solo sirve de canal de awareness compartido por TODOS los colaboradores
+ * del proyecto, estén en el fichero que estén (cada documento de fichero solo
+ * ve a quien tiene ese mismo fichero abierto). Nunca se persiste.
+ */
+export const PRESENCE_DOC_FILE_ID = "__presence__";
+
+export function presenceDocName(projectId: string): string {
+  return yjsDocName(projectId, PRESENCE_DOC_FILE_ID);
+}
+
+export function isPresenceDocName(docName: string): boolean {
+  return parseYjsDocName(docName)?.fileId === PRESENCE_DOC_FILE_ID;
+}
+
 /** Nombre del Y.Text compartido dentro de cada Y.Doc de fichero — convención fija entre api, collab y web. */
 export const YJS_TEXT_FIELD = "content";

@@ -3,7 +3,8 @@ import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { filesApi, foldersApi, projectsApi, compileApi, commentsApi, trackedChangesApi, viewStateApi, subscribeToCompileStatus } from "@localtex/api-client";
 import { canEdit, type CompileJob, type CompileLogEntry, type ProjectFile, type ProjectViewState } from "@localtex/shared-types";
-import { CollaborativeEditor, type AwarenessUser, type CollaborativeEditorHandle, type SyncStatus } from "../components/CollaborativeEditor.js";
+import { CollaborativeEditor, type CollaborativeEditorHandle, type SyncStatus } from "../components/CollaborativeEditor.js";
+import { useProjectPresence, type PresenceUser } from "../lib/project-presence.js";
 import { EditorToolbar } from "../components/EditorToolbar.js";
 import { EditorStatusBar } from "../components/EditorStatusBar.js";
 import { FileTreeView, type DeleteTarget, type RenameTarget, type UnwrapTarget } from "../components/FileTreeView.js";
@@ -131,7 +132,17 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   const [activeTabId, setActiveTabId] = useState<string | null>(() => initialView.activeTabId ?? null);
   const tabsInitializedRef = useRef(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
-  const [onlineUsers, setOnlineUsers] = useState<AwarenessUser[]>([]);
+  // Línea del cursor propio en el fichero abierto — se comparte con el resto del proyecto (ver useProjectPresence).
+  const [cursorLine, setCursorLine] = useState<{ fileId: string; line: number } | null>(null);
+  // Fichero cuyo editor montado tiene ya el contenido sincronizado (ver
+  // pendingScroll). El ref se limpia en el mismo commit en que se desmonta el
+  // editor, así un salto nunca se aplica sobre un editor aún vacío.
+  const syncedFileIdRef = useRef<string | null>(null);
+  const [syncedFileId, setSyncedFileId] = useState<string | null>(null);
+  const handleEditorSyncedChange = (fileId: string | null) => {
+    syncedFileIdRef.current = fileId;
+    setSyncedFileId(fileId);
+  };
   const [compileJob, setCompileJob] = useState<CompileJob | null>(null);
   // true desde que se pide una compilación hasta que llega su resultado por el
   // canal de estado (startCompile.isPending solo cubre el encolado).
@@ -174,11 +185,11 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
   // Registro de compilación bajo la vista previa del PDF — botón en la barra
   // de herramientas del propio PdfPreview (ver más abajo).
   const [showLog, setShowLog] = useState(() => initialView.showLog ?? true);
-  // Línea pendiente de aplicar tras una sincronización PDF→código que aterriza
-  // en un fichero DISTINTO del abierto: hay que esperar a que el editor de
-  // ese fichero termine de montarse y sincronizar antes de poder desplazarse
-  // (ver el useEffect [syncStatus, pendingScrollLine] más abajo).
-  const [pendingScrollLine, setPendingScrollLine] = useState<number | null>(null);
+  // Salto pendiente a una línea de un fichero DISTINTO del abierto (PDF→código,
+  // registro de compilación, clic en un colaborador): hay que esperar a que el
+  // editor de ese fichero termine de montarse y sincronizar su contenido antes
+  // de poder desplazarse (ver el useEffect [syncedFileId, pendingScroll] más abajo).
+  const [pendingScroll, setPendingScroll] = useState<{ fileId: string; line: number } | null>(null);
   // Borrador de comentario iniciado desde el botón flotante sobre una
   // selección del editor (ver CollaborativeEditor) — se consume una vez lo
   // recoge CommentsPanel (ver handleRequestComment).
@@ -785,7 +796,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     if (targetFile.id === selectedFileId) {
       editorRef.current?.scrollToLine(result.line);
     } else {
-      setPendingScrollLine(result.line);
+      setPendingScroll({ fileId: targetFile.id, line: result.line });
       openFileInTab(targetFile.id);
     }
   };
@@ -799,7 +810,7 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     if (target.id === selectedFileId && activeTab?.kind === "file") {
       editorRef.current?.scrollToLine(entry.line);
     } else {
-      setPendingScrollLine(entry.line);
+      setPendingScroll({ fileId: target.id, line: entry.line });
       openFileInTab(target.id);
     }
   };
@@ -865,13 +876,39 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
     setActivePanel("comments");
   }
 
-  // Completa un salto PDF→código pendiente en cuanto el editor del fichero de
-  // destino termina de sincronizar (ver handleBackwardSync).
+  // Completa un salto pendiente en cuanto el editor del fichero de destino
+  // tiene su contenido sincronizado (ver handleBackwardSync).
   useEffect(() => {
-    if (pendingScrollLine == null || syncStatus !== "connected") return;
-    editorRef.current?.scrollToLine(pendingScrollLine);
-    setPendingScrollLine(null);
-  }, [syncStatus, pendingScrollLine]);
+    const synced = syncedFileIdRef.current;
+    if (!pendingScroll || pendingScroll.fileId !== synced || selectedFileId !== synced) return;
+    editorRef.current?.scrollToLine(pendingScroll.line);
+    setPendingScroll(null);
+  }, [syncedFileId, selectedFileId, pendingScroll]);
+
+  // Presencia a nivel de proyecto: quién está conectado y en qué fichero/línea.
+  const presenceLocation = useMemo(() => {
+    if (!selectedFileId || activeTab?.kind !== "file") return null;
+    const line = isTextFile && cursorLine?.fileId === selectedFileId ? cursorLine.line : undefined;
+    return { fileId: selectedFileId, filePath: selectedFile?.path ?? "", line };
+  }, [selectedFileId, activeTab?.kind, isTextFile, cursorLine, selectedFile?.path]);
+  const onlineUsers = useProjectPresence(projectId, currentUser, presenceLocation);
+
+  /** Clic en un colaborador conectado: abre el fichero en el que está y salta a su línea. */
+  function goToCollaborator(user: PresenceUser) {
+    const location = user.location;
+    if (!location) return;
+    const target = visibleFiles.find((f) => f.id === location.fileId);
+    if (!target) {
+      pushToast({ kind: "error", message: `${user.name} está en un fichero que ya no existe.` });
+      return;
+    }
+    if (target.id === selectedFileId && activeTab?.kind === "file") {
+      if (location.line) editorRef.current?.scrollToLine(location.line);
+      return;
+    }
+    if (location.line) setPendingScroll({ fileId: target.id, line: location.line });
+    openFileInTab(target.id);
+  }
 
   function saveBlob(blob: Blob, fileName: string) {
     const url = URL.createObjectURL(blob);
@@ -956,7 +993,11 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
           </span>
         )}
         <div className="editor-actions">
-          <OnlineUsers users={onlineUsers} />
+          <OnlineUsers
+            users={onlineUsers}
+            pathForFile={(fileId) => visibleFiles.find((f) => f.id === fileId)?.path}
+            onSelect={goToCollaborator}
+          />
           <ThemeToggle />
           <div className="compile-split">
             <button
@@ -1169,7 +1210,8 @@ function ProjectEditor({ projectId, initialView }: { projectId: string; initialV
               errorLines={errorLines}
               onScrollLine={handleEditorScrollLine}
               onSyncStatusChange={setSyncStatus}
-              onAwarenessChange={setOnlineUsers}
+              onCursorLine={(line) => setCursorLine({ fileId: selectedFileId!, line })}
+              onSyncedChange={(synced) => handleEditorSyncedChange(synced ? selectedFileId : null)}
               onForwardSync={handleForwardSync}
               onCommentGutterClick={handleCommentGutterClick}
               onRequestComment={handleRequestComment}

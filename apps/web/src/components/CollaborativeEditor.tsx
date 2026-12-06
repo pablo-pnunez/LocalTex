@@ -29,13 +29,6 @@ import { COLLAB_FLUSH_MESSAGE, COLLAB_FLUSHED_MESSAGE, registerCollabFlusher } f
 
 export type SyncStatus = "connecting" | "connected" | "disconnected";
 
-export interface AwarenessUser {
-  clientId: number;
-  userId: string;
-  name: string;
-  color: string;
-}
-
 export interface CollaborativeEditorHandle {
   /** Selección actual del editor en offsets de carácter, o null si no hay nada seleccionado. */
   getSelection(): { from: number; to: number } | null;
@@ -96,7 +89,10 @@ interface CollaborativeEditorProps {
   errorLines?: { line: number; message: string }[];
   /** Se llama en cada scroll con la primera línea visible (1-based) — scroll sincronizado con el PDF. */
   onScrollLine?: (line: number) => void;
-  onAwarenessChange?: (users: AwarenessUser[]) => void;
+  /** Línea (1-based) del cursor propio, cada vez que cambia — presencia a nivel de proyecto (ver useProjectPresence). */
+  onCursorLine?: (line: number) => void;
+  /** El contenido del fichero está (true) o deja de estar (false, p.ej. al desmontar) sincronizado con el servidor — saltos a una línea. */
+  onSyncedChange?: (synced: boolean) => void;
   onSyncStatusChange?: (status: SyncStatus) => void;
   /** Ctrl/Cmd + doble clic sobre una palabra: sincronización código→PDF. */
   onForwardSync?: (filePath: string, line: number, column: number) => void;
@@ -251,7 +247,8 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
       trackedChanges,
       errorLines,
       onScrollLine,
-      onAwarenessChange,
+      onCursorLine,
+      onSyncedChange,
       onSyncStatusChange,
       onForwardSync,
       onCommentGutterClick,
@@ -285,6 +282,10 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
     useEffect(() => () => smoothScrollerRef.current.cancel(), []);
     const onScrollLineRef = useRef(onScrollLine);
     onScrollLineRef.current = onScrollLine;
+    const onCursorLineRef = useRef(onCursorLine);
+    onCursorLineRef.current = onCursorLine;
+    const onSyncedChangeRef = useRef(onSyncedChange);
+    onSyncedChangeRef.current = onSyncedChange;
     const onForwardSyncRef = useRef(onForwardSync);
     onForwardSyncRef.current = onForwardSync;
     const onCommentGutterClickRef = useRef(onCommentGutterClick);
@@ -602,6 +603,14 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
     useEffect(() => {
       if (!containerRef.current) return;
 
+      let lastCursorLine = 0;
+      const reportCursorLine = (editorState: EditorState) => {
+        const line = editorState.doc.lineAt(editorState.selection.main.head).number;
+        if (line === lastCursorLine) return;
+        lastCursorLine = line;
+        onCursorLineRef.current?.(line);
+      };
+
       const ydoc = new Y.Doc();
       ydocRef.current = ydoc;
       const ytext = ydoc.getText(YJS_TEXT_FIELD);
@@ -624,6 +633,9 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
           const resolvers = flushResolvers;
           flushResolvers = [];
           resolvers.forEach((resolve) => resolve());
+        },
+        onSynced: ({ state }: { state: boolean }) => {
+          onSyncedChangeRef.current?.(state);
         },
         onStatus: ({ status }: { status: WebSocketStatus }) => {
           onSyncStatusChange?.(status === "connected" ? "connected" : status === "connecting" ? "connecting" : "disconnected");
@@ -650,17 +662,8 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
           })
       );
 
+      // Nombre y color de los cursores remotos que pinta yCollab.
       provider.setAwarenessField("user", { userId, name: userName, color: colorForUser(userId) });
-
-      const emitAwareness = () => {
-        const users: AwarenessUser[] = [];
-        provider.awareness?.getStates().forEach((state, clientId) => {
-          if (state.user) users.push({ clientId, ...(state.user as Omit<AwarenessUser, "clientId">) });
-        });
-        onAwarenessChange?.(users);
-      };
-      provider.awareness?.on("change", emitAwareness);
-      emitAwareness();
 
       // Deshacer/rehacer colaborativo: por defecto Y.UndoManager solo deshace
       // transacciones locales (no las de otros colaboradores sincronizadas por red).
@@ -795,6 +798,7 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
             if (update.selectionSet || update.docChanged || update.geometryChanged) {
               updateSelectionBubbleRef.current(update.view);
             }
+            if (update.selectionSet || update.docChanged) reportCursorLine(update.state);
             for (const tr of update.transactions) {
               for (const effect of tr.effects) {
                 if (effect.is(trackedEditEffect)) handleTrackedEditRef.current(effect.value);
@@ -806,6 +810,7 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
 
       const view = new EditorView({ state, parent: containerRef.current });
       viewRef.current = view;
+      reportCursorLine(view.state);
       recomputeCommentLinesRef.current();
       recomputeTrackedChangeDecorationsRef.current();
       view.dispatch({ effects: setErrorLinesEffect.of(errorLinesRef.current ?? []) });
@@ -846,8 +851,8 @@ export const CollaborativeEditor = forwardRef<CollaborativeEditorHandle, Collabo
         view.dom.removeEventListener("mousedown", onGutterMouseDown, { capture: true });
         view.destroy();
         undoManager.destroy();
-        provider.awareness?.off("change", emitAwareness);
         unregisterFlusher();
+        onSyncedChangeRef.current?.(false);
         provider.destroy();
         ydoc.destroy();
         viewRef.current = null;
