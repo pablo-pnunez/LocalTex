@@ -21,6 +21,7 @@ import {
 import { deleteStoredFiles } from "../../storage/cleanup.js";
 import { cleanupWorkspace } from "../compile/workspace.js";
 import { instantiateTemplate, templateSizeBytes } from "../templates/service.js";
+import { seedYjsDocument } from "../files/yjs-sync.js";
 import { assertProjectSlot, assertStorage, withOwnerLock } from "../quotas/service.js";
 
 export class ProjectError extends AppError {
@@ -76,12 +77,41 @@ export async function createProject(userId: string, input: CreateProjectRequest)
   return withOwnerLock(userId, () => createProjectLocked(userId, input));
 }
 
+/** Contenido del main.tex de un proyecto en blanco. */
+const BLANK_MAIN_TEX = `\\documentclass{article}
+
+\\begin{document}
+
+
+\\end{document}
+`;
+
+/** Crea el main.tex mínimo de un proyecto en blanco. */
+async function createBlankMainFile(projectId: string): Promise<void> {
+  const file = await prisma.projectFile.create({
+    data: {
+      projectId,
+      path: "main.tex",
+      type: "tex",
+      isMainFile: true,
+      storageKey: "",
+      sizeBytes: Buffer.byteLength(BLANK_MAIN_TEX)
+    }
+  });
+  const storageKey = storageKeyForProjectFile(projectId, file.id);
+  await storage.saveFile(storageKey, BLANK_MAIN_TEX);
+  await prisma.projectFile.update({ where: { id: file.id }, data: { storageKey } });
+  await seedYjsDocument(projectId, file.id, BLANK_MAIN_TEX);
+}
+
 async function createProjectLocked(userId: string, input: CreateProjectRequest): Promise<Project> {
   await assertProjectSlot(userId);
   if (input.templateId) {
     const template = await prisma.template.findUnique({ where: { id: input.templateId } });
     if (!template) throw new ProjectError("Plantilla no encontrada", 404);
     await assertStorage(userId, await templateSizeBytes(input.templateId));
+  } else {
+    await assertStorage(userId, Buffer.byteLength(BLANK_MAIN_TEX));
   }
 
   const project = await prisma.project.create({
@@ -95,6 +125,7 @@ async function createProjectLocked(userId: string, input: CreateProjectRequest):
   });
 
   if (input.templateId) await instantiateTemplate(project.id, input.templateId);
+  else await createBlankMainFile(project.id);
 
   return toProject(project);
 }
